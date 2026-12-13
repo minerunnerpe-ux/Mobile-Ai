@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mobile AI</string>
+    <string name="start">Start listening</string>
+    <string name="stop">Stop</string>
+    <string name="ready">Ready. Tap Start, then say \"hey phone\".</string>
+    <string name="listening_wake">Listening for \"hey phone\"…</string>
+    <string name="stopped">Stopped.</string>
+    <string name="unpacking">Preparing the offline voice engine…</string>
+    <string name="need_permissions">Microphone permission is required.</string>
+    <string name="model_error">Voice model error: %1$s</string>
+</resources>

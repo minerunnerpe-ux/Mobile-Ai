@@ -1,0 +1,79 @@
+import java.net.URL
+import java.util.zip.ZipFile
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.minerunner.mobileai"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.minerunner.mobileai"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+val modelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+val modelAssetDir = file("src/main/assets/model-small-en-us-0.15")
+
+val downloadVoskModel by tasks.registering {
+    outputs.dir(modelAssetDir)
+    doLast {
+        if (modelAssetDir.resolve("am").exists()) {
+            println("Vosk model already present, skipping download.")
+            return@doLast
+        }
+        val zipFile = layout.buildDirectory.file("vosk-model.zip").get().asFile
+        println("Downloading Vosk voice model (~40 MB), one-time...")
+        URL(modelUrl).openStream().use { input ->
+            zipFile.outputStream().use { input.copyTo(it) }
+        }
+        modelAssetDir.mkdirs()
+        ZipFile(zipFile).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (entry.isDirectory) continue
+                val relative = entry.name.substringAfter("vosk-model-small-en-us-0.15/")
+                if (relative.isBlank()) continue
+                val outFile = modelAssetDir.resolve(relative)
+                outFile.parentFile.mkdirs()
+                zip.getInputStream(entry).use { input ->
+                    outFile.outputStream().use { input.copyTo(it) }
+                }
+            }
+        }
+        zipFile.delete()
+        println("Vosk model bundled into app assets.")
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(downloadVoskModel)
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.alphacephei:vosk-android:0.4.54")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+}

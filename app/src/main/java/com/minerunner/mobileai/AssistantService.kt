@@ -1,0 +1,286 @@
+package com.minerunner.mobileai
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Log
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import org.vosk.android.RecognitionListener
+import org.vosk.android.SpeechService
+import org.vosk.android.StorageService
+import java.io.IOException
+import java.util.Locale
+
+class AssistantService : Service(), RecognitionListener {
+
+    private enum class Mode { LOADING, WAKE, ACTIVE }
+
+    private var mode = Mode.LOADING
+    private var model: Model? = null
+    private var recognizer: Recognizer? = null
+    private var speech: SpeechService? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var speaking = false
+    private var brain: Brain? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastActivity = 0L
+    private var lastWakeTrigger = 0L
+    private lateinit var notifications: NotificationManager
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        notifications = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL_STATUS, "Assistant status", NotificationManager.IMPORTANCE_LOW)
+        )
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL_ALERTS, "Timers and reminders", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        startAsForeground("Starting...")
+        tts = TextToSpeech(this) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+            if (ttsReady) {
+                tts?.language = Locale.US
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        speaking = true
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        speaking = false
+                        handler.post { resumeListening() }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        speaking = false
+                        handler.post { resumeListening() }
+                    }
+                })
+            }
+        }
+        brain = Brain(this, handler) { say(it) }
+        val shared = ModelHolder.model
+        if (shared != null) {
+            initModel(shared)
+        } else {
+            unpackModel()
+        }
+        handler.postDelayed(idleCheck, 1000)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        speech?.stop()
+        speech?.shutdown()
+        recognizer?.close()
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+
+    private val idleCheck = object : Runnable {
+        override fun run() {
+            if (mode == Mode.ACTIVE &&
+                SystemClock.elapsedRealtime() - lastActivity > ACTIVE_TIMEOUT_MS
+            ) {
+                startWakeMode()
+            }
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun unpackModel() {
+        StorageService.unpack(
+            this, "model-small-en-us-0.15", "model",
+            { m: Model ->
+                ModelHolder.model = m
+                initModel(m)
+            },
+            { e: IOException ->
+                Log.e(TAG, "Failed to unpack model", e)
+                updateNotification("Model error: ${e.message}")
+                stopSelf()
+            })
+    }
+
+    private fun initModel(m: Model) {
+        model = m
+        startWakeMode()
+    }
+
+    private fun startWakeMode() {
+        mode = Mode.WAKE
+        restartRecognizer(WAKE_GRAMMAR)
+        updateNotification("Listening for \"hey phone\"")
+    }
+
+    private fun enterActiveMode() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastWakeTrigger < WAKE_COOLDOWN_MS) return
+        lastWakeTrigger = now
+        mode = Mode.ACTIVE
+        lastActivity = now
+        beep()
+        restartRecognizer(null)
+        updateNotification("Listening...")
+        say("Yes?")
+    }
+
+    private fun restartRecognizer(grammar: String?) {
+        speech?.stop()
+        speech?.shutdown()
+        recognizer?.close()
+        val m = model ?: return
+        recognizer = if (grammar == null) {
+            Recognizer(m, SAMPLE_RATE)
+        } else {
+            Recognizer(m, SAMPLE_RATE, grammar)
+        }
+        speech = SpeechService(recognizer!!, SAMPLE_RATE)
+        speech?.startListening(this)
+    }
+
+    private fun resumeListening() {
+        if (mode == Mode.LOADING) return
+        if (speaking) return
+        if (mode == Mode.WAKE) {
+            restartRecognizer(WAKE_GRAMMAR)
+        } else {
+            restartRecognizer(null)
+        }
+    }
+
+    private fun textOf(hypothesis: org.vosk.Hypothesis): String {
+        return try {
+            JSONObject(hypothesis.json).optString("text").trim()
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    override fun onPartialResult(hypothesis: org.vosk.Hypothesis) {
+        val text = textOf(hypothesis)
+        when (mode) {
+            Mode.WAKE -> if (isWakePhrase(text)) enterActiveMode()
+            Mode.ACTIVE -> lastActivity = SystemClock.elapsedRealtime()
+            Mode.LOADING -> Unit
+        }
+    }
+
+    override fun onFinalResult(hypothesis: org.vosk.Hypothesis) {
+        val text = textOf(hypothesis)
+        when (mode) {
+            Mode.WAKE -> if (isWakePhrase(text)) enterActiveMode()
+            Mode.ACTIVE -> {
+                lastActivity = SystemClock.elapsedRealtime()
+                if (text.isNotBlank()) handleCommand(text)
+            }
+            Mode.LOADING -> Unit
+        }
+    }
+
+    override fun onError(e: Exception) {
+        Log.e(TAG, "Recognition error", e)
+        handler.postDelayed({ resumeListening() }, 500)
+    }
+
+    override fun onTimeout() {
+        handler.postDelayed({ resumeListening() }, 300)
+    }
+
+    private fun isWakePhrase(text: String): Boolean {
+        return WAKE_PHRASE_REGEX.containsMatchIn(text.lowercase(Locale.US))
+    }
+
+    private fun handleCommand(text: String) {
+        val reply = brain?.handle(text) ?: ""
+        log("Heard: $text")
+        if (reply.isNotBlank()) {
+            say(reply)
+        }
+    }
+
+    private fun say(text: String) {
+        log("AI: $text")
+        if (!ttsReady || tts == null) return
+        speech?.stop()
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reply-$text")
+    }
+
+    private fun beep() {
+        try {
+            ToneGenerator(AudioManager.STREAM_MUSIC, 80)
+                .startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+        } catch (e: Exception) {
+            Log.w(TAG, "Beep failed", e)
+        }
+    }
+
+    private fun log(line: String) {
+        sendBroadcast(
+            Intent(MainActivity.ACTION_LOG)
+                .setPackage(packageName)
+                .putExtra(MainActivity.EXTRA_LOG, line)
+        )
+    }
+
+    private fun startAsForeground(text: String) {
+        val notification = buildNotification(text)
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(
+                NOTIF_ID, notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
+    private fun updateNotification(text: String) {
+        notifications.notify(NOTIF_ID, buildNotification(text))
+    }
+
+    private fun buildNotification(text: String): Notification {
+        return Notification.Builder(this, CHANNEL_STATUS)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Mobile AI")
+            .setContentText(text)
+            .setOngoing(true)
+            .build()
+    }
+
+    companion object {
+        private const val TAG = "AssistantService"
+        private const val SAMPLE_RATE = 16000.0f
+        private const val NOTIF_ID = 1
+        private const val CHANNEL_STATUS = "status"
+        private const val CHANNEL_ALERTS = "alerts"
+        private const val ACTIVE_TIMEOUT_MS = 10_000L
+        private const val WAKE_COOLDOWN_MS = 2_000L
+        private const val WAKE_GRAMMAR =
+            "[\"hey phone\", \"hey assistant\", \"ok phone\", \"[unk]\"]"
+        private val WAKE_PHRASE_REGEX = Regex("(hey|ok)\\s*(phone|assistant)")
+    }
+}
