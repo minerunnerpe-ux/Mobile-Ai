@@ -63,6 +63,12 @@ val downloadVoskModel by tasks.registering {
                 }
             }
         }
+        val uuidFile = modelAssetDir.resolve("uuid")
+        if (!uuidFile.exists()) {
+            uuidFile.writeText(java.util.UUID.randomUUID().toString())
+            println("Generated missing model uuid file.")
+        }
+        println("Model assets: " + modelAssetDir.listFiles()?.joinToString(", ") { it.name })
         zipFile.delete()
         println("Vosk model bundled into app assets.")
     }
