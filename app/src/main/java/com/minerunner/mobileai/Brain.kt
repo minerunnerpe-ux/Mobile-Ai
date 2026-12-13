@@ -7,10 +7,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Handler
+import android.provider.ContactsContract
+import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import android.util.Log
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -95,6 +100,11 @@ class Brain(
             }
 
         Regex("open (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
+
+        if (t.contains(Regex("\\b(hang up|end (the )?call)\\b"))) {
+            return endCall()
+        }
+        Regex("\\b(?:call|dial) (.+)").find(t)?.let { return startCall(it.groupValues[1].trim()) }
 
         Regex("(?:flash ?light|torch) (on|off)").find(t)?.let {
             return toggleTorch(it.groupValues[1] == "on")
@@ -182,6 +192,87 @@ class Brain(
             "Opening ${match.loadLabel(pm)}."
         } else {
             "I couldn't launch that app."
+        }
+    }
+
+    private fun startCall(target: String): String {
+        val digits = target.replace(Regex("[^0-9+]"), "")
+        if (digits.length >= 3 && digits.filter { it.isDigit() || it == '+' } == digits) {
+            return placeCall(digits, digits)
+        }
+        val number = findContactNumber(target)
+            ?: return "I couldn't find $target in your contacts."
+        return placeCall(number, target)
+    }
+
+    private fun placeCall(number: String, label: String): String {
+        val clean = number.replace(Regex("[^0-9+]"), "")
+        val granted = context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) ==
+            PackageManager.PERMISSION_GRANTED
+        return if (granted) {
+            val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$clean"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            "Calling $label."
+        } else {
+            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            "Opening the dialer for $label — press call."
+        }
+    }
+
+    private fun findContactNumber(name: String): String? {
+        if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
+        val wanted = name.lowercase(Locale.US).trim()
+        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        context.contentResolver.query(
+            uri,
+            arrayOf(
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+            ),
+            null, null, null
+        )?.use { cursor ->
+            val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            var fallback: String? = null
+            while (cursor.moveToNext()) {
+                val displayName = cursor.getString(nameIdx) ?: continue
+                val dn = displayName.lowercase(Locale.US)
+                if (dn == wanted) return cursor.getString(numIdx)
+                if (fallback == null && (dn.contains(wanted) || wanted.contains(dn))) {
+                    fallback = cursor.getString(numIdx)
+                }
+            }
+            return fallback
+        }
+        return null
+    }
+
+    private fun endCall(): String {
+        if (Build.VERSION.SDK_INT < 28) {
+            return "I can't end calls on this Android version."
+        }
+        return try {
+            val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+            val granted = context.checkSelfPermission(
+                android.Manifest.permission.ANSWER_PHONE_CALLS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                "I need the phone permission to end calls — do it from the screen."
+            } else if (tm.endCall()) {
+                "Call ended."
+            } else {
+                "There's no call to end."
+            }
+        } catch (e: Exception) {
+            Log.w("Brain", "endCall failed", e)
+            "I couldn't end the call — do it from the screen."
         }
     }
 
