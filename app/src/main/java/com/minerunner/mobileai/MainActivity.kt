@@ -175,8 +175,3 @@ class MainActivity : AppCompatActivity() {
         const val KEY_NAME = "name"
     }
 }
-
-object ModelHolder {
-    @Volatile
-    var model: Model? = null
-}
