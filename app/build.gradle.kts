@@ -44,6 +44,7 @@ val downloadVoskModel by tasks.registering {
         }
         val zipFile = layout.buildDirectory.file("vosk-model.zip").get().asFile
         println("Downloading Vosk voice model (~40 MB), one-time...")
+        zipFile.parentFile.mkdirs()
         URL(modelUrl).openStream().use { input ->
             zipFile.outputStream().use { input.copyTo(it) }
         }
