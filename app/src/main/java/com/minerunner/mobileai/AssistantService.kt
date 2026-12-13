@@ -134,8 +134,30 @@ class AssistantService : Service(), RecognitionListener {
 
     private fun startWakeMode() {
         mode = Mode.WAKE
-        restartRecognizer(WAKE_GRAMMAR)
-        updateNotification("Listening for \"hey phone\"")
+        restartRecognizer(wakeGrammar())
+        updateNotification("Listening for \"hey ${assistantName()}\"")
+    }
+
+    private fun assistantName(): String {
+        return getSharedPreferences("settings", MODE_PRIVATE)
+            .getString(MainActivity.KEY_NAME, "Mobile AI") ?: "Mobile AI"
+    }
+
+    private fun wakeName(): String? {
+        val cleaned = assistantName()
+            .lowercase(Locale.US)
+            .filter { it.isLetter() || it == ' ' }
+            .trim()
+        return cleaned.ifBlank { null }
+    }
+
+    private fun wakeGrammar(): String {
+        val phrases = mutableListOf("hey phone", "hey assistant", "ok phone")
+        wakeName()?.let {
+            phrases.add("hey $it")
+            phrases.add("ok $it")
+        }
+        return phrases.joinToString(",", "[", "]") { "\"$it\"" }
     }
 
     private fun enterActiveMode() {
@@ -228,7 +250,14 @@ class AssistantService : Service(), RecognitionListener {
     }
 
     private fun isWakePhrase(text: String): Boolean {
-        return WAKE_PHRASE_REGEX.containsMatchIn(text.lowercase(Locale.US))
+        val lowered = text.lowercase(Locale.US)
+        val name = wakeName()
+        return if (name != null) {
+            Regex("(hey|ok)\\s*(phone|assistant|${Regex.escape(name)})")
+                .containsMatchIn(lowered)
+        } else {
+            Regex("(hey|ok)\\s*(phone|assistant)").containsMatchIn(lowered)
+        }
     }
 
     private fun handleCommand(text: String) {
@@ -297,8 +326,5 @@ class AssistantService : Service(), RecognitionListener {
         private const val ACTIVE_TIMEOUT_MS = 10_000L
         private const val WAKE_COOLDOWN_MS = 2_000L
         private const val DUPLICATE_WINDOW_MS = 3_000L
-        private const val WAKE_GRAMMAR =
-            "[\"hey phone\", \"hey assistant\", \"ok phone\", \"[unk]\"]"
-        private val WAKE_PHRASE_REGEX = Regex("(hey|ok)\\s*(phone|assistant)")
     }
 }

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -22,6 +23,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var log: TextView
     private lateinit var toggle: Button
+    private lateinit var nameInput: EditText
+    private lateinit var saveName: Button
     private var running = false
 
     private val logReceiver = object : BroadcastReceiver() {
@@ -41,8 +44,23 @@ class MainActivity : AppCompatActivity() {
         toggle.setOnClickListener {
             if (running) stopAssistant() else startAssistant()
         }
+        nameInput = findViewById(R.id.nameInput)
+        saveName = findViewById(R.id.saveName)
+        nameInput.setText(prefs().getString(MainActivity.KEY_NAME, ""))
+        saveName.setOnClickListener {
+            val name = nameInput.text.toString().trim()
+                .ifBlank { getString(R.string.default_name) }
+            prefs().edit().putString(MainActivity.KEY_NAME, name).apply()
+            status.text = getString(R.string.name_saved, name)
+            if (running) {
+                stopAssistant()
+                startAssistant()
+            }
+        }
         requestPermissions()
     }
+
+    private fun prefs() = getSharedPreferences("settings", MODE_PRIVATE)
 
     override fun onStart() {
         super.onStart()

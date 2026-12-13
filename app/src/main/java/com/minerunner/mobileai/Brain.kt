@@ -22,6 +22,8 @@ class Brain(
     private val say: (String) -> Unit
 ) {
     private val memory = MemoryStore(context)
+    private val assistantName = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        .getString("name", "Mobile AI") ?: "Mobile AI"
     private var torchOn = false
     private var cameraId: String? = null
     private val timers = mutableMapOf<String, Runnable>()
@@ -40,8 +42,20 @@ class Brain(
         if (t.contains(Regex("hello|hi there|good morning|good evening|good afternoon"))) {
             return "Hello! I'm listening."
         }
+        Regex("(?:your name is|call you|i'?ll call you) (.+)")
+            .find(t)?.let {
+                val name = it.groupValues[1].trim()
+                    .split(" ").joinToString(" ") { w ->
+                        w.replaceFirstChar { c -> c.uppercase() }
+                    }
+                context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                    .edit().putString("name", name).apply()
+                return "Okay, you can call me $name from now on. " +
+                    "I'll answer to \"hey ${name.lowercase()}\"."
+            }
+
         if (t.contains("who are you") || t.contains("your name")) {
-            return "I'm Mobile AI, your offline assistant."
+            return "I'm $assistantName, your offline assistant."
         }
         if (t.contains("thank you")) {
             return "You're welcome."

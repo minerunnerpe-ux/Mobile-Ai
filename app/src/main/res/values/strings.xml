@@ -9,4 +9,9 @@
     <string name="unpacking">Preparing the offline voice engine…</string>
     <string name="need_permissions">Microphone permission is required.</string>
     <string name="model_error">Voice model error: %1$s</string>
+    <string name="name_label">Assistant name (wake word becomes \"hey …\")</string>
+    <string name="name_hint">e.g. Kira</string>
+    <string name="name_save">Save</string>
+    <string name="name_saved">Name saved: %1$s</string>
+    <string name="default_name">Mobile AI</string>
 </resources>
