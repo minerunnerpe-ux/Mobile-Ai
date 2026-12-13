@@ -92,7 +92,6 @@ class AssistantService : Service(), RecognitionListener {
         }
         handler.postDelayed(idleCheck, 1000)
     }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return START_STICKY
     }
@@ -134,15 +133,12 @@ class AssistantService : Service(), RecognitionListener {
     }
 
     private fun unpackModel() {
-        StorageService.unpack(
-            this, "model-small-en-us-0.15", "model",
-            { m: Model ->
-                ModelHolder.model = m
-                initModel(m)
-            },
-            { e: IOException ->
-                Log.e(TAG, "Failed to unpack model", e)
-                updateNotification("Model error: ${e.message}")
+        ModelHolder.unpack(
+            this,
+            { m: Model -> initModel(m) },
+            { msg: String ->
+                Log.e(TAG, "Model unpack failed: $msg")
+                updateNotification("Voice error — retrying automatically")
                 stopSelf()
             })
     }

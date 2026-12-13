@@ -2,41 +2,56 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@color/screen_background"
     android:orientation="vertical"
-    android:padding="24dp">
+    android:padding="20dp">
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_gravity="center"
         android:text="@string/app_name"
-        android:textSize="28sp"
-        android:textStyle="bold"
-        android:paddingBottom="16dp" />
+        android:textColor="@color/brand_primary"
+        android:textSize="30sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:paddingBottom="16dp"
+        android:text="@string/subtitle"
+        android:textColor="#777777"
+        android:textSize="14sp" />
 
     <TextView
         android:id="@+id/status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textSize="16sp"
-        android:paddingBottom="16dp" />
+        android:background="@color/card_background"
+        android:gravity="center"
+        android:padding="16dp"
+        android:text="@string/unpacking"
+        android:textColor="#222222"
+        android:textSize="16sp" />
 
     <Button
         android:id="@+id/toggle"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/start" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_height="64dp"
         android:layout_marginTop="16dp"
-        android:text="@string/name_label"
-        android:textSize="14sp" />
+        android:backgroundTint="@color/brand_primary"
+        android:text="@string/start"
+        android:textColor="#FFFFFF"
+        android:textSize="20sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:layout_marginTop="16dp"
+        android:background="@color/card_background"
+        android:orientation="horizontal"
+        android:padding="12dp">
 
         <EditText
             android:id="@+id/nameInput"
@@ -45,25 +60,49 @@
             android:layout_weight="1"
             android:hint="@string/name_hint"
             android:inputType="text"
-            android:maxLines="1" />
+            android:maxLines="1"
+            android:textSize="16sp" />
 
         <Button
             android:id="@+id/saveName"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/name_save" />
+            android:layout_marginStart="8dp"
+            android:backgroundTint="@color/brand_primary"
+            android:text="@string/name_save"
+            android:textColor="#FFFFFF" />
     </LinearLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/try_saying"
+        android:textColor="#444444"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingBottom="8dp"
+        android:text="@string/examples"
+        android:textColor="#666666"
+        android:textSize="13sp" />
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="16dp">
+        android:layout_marginTop="8dp">
 
         <TextView
             android:id="@+id/log"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textSize="14sp" />
+            android:background="@color/card_background"
+            android:padding="12dp"
+            android:textColor="#333333"
+            android:textSize="13sp" />
     </ScrollView>
 </LinearLayout>

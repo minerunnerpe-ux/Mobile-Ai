@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Get the code
         uses: actions/checkout@v4
@@ -31,3 +33,10 @@ jobs:
         with:
           name: MobileAI-app
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish installer
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Mobile AI — installer
+          files: app/build/outputs/apk/debug/app-debug.apk

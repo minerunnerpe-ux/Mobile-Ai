@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#4F46E5</color>
+    <color name="brand_primary">#4F46E5</color>
+    <color name="screen_background">#F4F4FB</color>
+    <color name="card_background">#FFFFFF</color>
+</resources>

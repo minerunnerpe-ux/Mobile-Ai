@@ -8,7 +8,11 @@
     <string name="stopped">Stopped.</string>
     <string name="unpacking">Preparing the offline voice engine…</string>
     <string name="need_permissions">Microphone permission is required.</string>
-    <string name="model_error">Voice model error: %1$s</string>
+    <string name="model_error">Voice error: %1$s — close and reopen the app</string>
+    <string name="still_preparing">Still preparing the voice… tap Start again in a moment</string>
+    <string name="subtitle">100% offline · nothing leaves your phone</string>
+    <string name="try_saying">After the beep, try saying:</string>
+    <string name="examples">"what time is it?"\n"set a timer for 5 minutes"\n"remember my birthday is June 5"\n"call mom"\n"open calculator"\n"flashlight on"\n"tell me a joke"</string>
     <string name="name_label">Assistant name (wake word becomes \"hey …\")</string>
     <string name="name_hint">e.g. Kira</string>
     <string name="name_save">Save</string>

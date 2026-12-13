@@ -17,8 +17,6 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import org.vosk.Model
-import org.vosk.android.StorageService
 import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
@@ -114,14 +112,16 @@ class MainActivity : AppCompatActivity() {
             return
         }
         status.text = getString(R.string.unpacking)
-        StorageService.unpack(
-            this, "model-small-en-us-0.15", "model",
-            { model: Model ->
-                ModelHolder.model = model
-                onModelReady()
-            },
-            { e: IOException ->
-                status.text = getString(R.string.model_error, e.message)
+        ModelHolder.unpack(
+            this,
+            { _ -> onModelReady() },
+            { msg ->
+                if (msg == "still-preparing") {
+                    status.text = getString(R.string.still_preparing)
+                } else {
+                    status.text = getString(R.string.model_error, msg)
+                    log.append("Model error: $msg\n")
+                }
             })
     }
 
