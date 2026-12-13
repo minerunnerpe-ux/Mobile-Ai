@@ -1,9 +1,11 @@
 package com.minerunner.mobileai
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
@@ -48,6 +50,7 @@ class AssistantService : Service(), RecognitionListener {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         notifications = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL_STATUS, "Assistant status", NotificationManager.IMPORTANCE_LOW)
@@ -79,6 +82,7 @@ class AssistantService : Service(), RecognitionListener {
             }
         }
         brain = Brain(this, handler) { say(it) }
+        scheduleWatchdog()
         val shared = ModelHolder.model
         if (shared != null) {
             initModel(shared)
@@ -99,7 +103,22 @@ class AssistantService : Service(), RecognitionListener {
         recognizer?.close()
         tts?.stop()
         tts?.shutdown()
+        isRunning = false
         super.onDestroy()
+    }
+
+    private fun scheduleWatchdog() {
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pending = PendingIntent.getBroadcast(
+            this, 0,
+            Intent(this, BootReceiver::class.java).setAction(ACTION_WATCHDOG),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        alarmManager.setInexactRepeating(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + WATCHDOG_INTERVAL,
+            WATCHDOG_INTERVAL, pending
+        )
     }
 
     private val idleCheck = object : Runnable {
@@ -326,5 +345,11 @@ class AssistantService : Service(), RecognitionListener {
         private const val ACTIVE_TIMEOUT_MS = 10_000L
         private const val WAKE_COOLDOWN_MS = 2_000L
         private const val DUPLICATE_WINDOW_MS = 3_000L
+
+        @Volatile
+        var isRunning = false
+
+        const val ACTION_WATCHDOG = "com.minerunner.mobileai.WATCHDOG"
+        private const val WATCHDOG_INTERVAL = AlarmManager.INTERVAL_FIFTEEN_MINUTES
     }
 }

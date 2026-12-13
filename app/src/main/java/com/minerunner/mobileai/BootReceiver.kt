@@ -6,8 +6,12 @@ import android.content.Intent
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            context.startForegroundService(Intent(context, AssistantService::class.java))
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED, AssistantService.ACTION_WATCHDOG -> {
+                if (!AssistantService.isRunning) {
+                    context.startForegroundService(Intent(context, AssistantService::class.java))
+                }
+            }
         }
     }
 }
