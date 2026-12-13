@@ -40,6 +40,8 @@ class AssistantService : Service(), RecognitionListener {
     private val handler = Handler(Looper.getMainLooper())
     private var lastActivity = 0L
     private var lastWakeTrigger = 0L
+    private var lastHandled = ""
+    private var lastHandledAt = 0L
     private lateinit var notifications: NotificationManager
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -172,16 +174,16 @@ class AssistantService : Service(), RecognitionListener {
         }
     }
 
-    private fun textOf(hypothesis: org.vosk.Hypothesis): String {
+    private fun extractText(json: String, key: String): String {
         return try {
-            JSONObject(hypothesis.json).optString("text").trim()
+            JSONObject(json).optString(key).trim()
         } catch (e: Exception) {
             ""
         }
     }
 
-    override fun onPartialResult(hypothesis: org.vosk.Hypothesis) {
-        val text = textOf(hypothesis)
+    override fun onPartialResult(hypothesis: String) {
+        val text = extractText(hypothesis, "partial")
         when (mode) {
             Mode.WAKE -> if (isWakePhrase(text)) enterActiveMode()
             Mode.ACTIVE -> lastActivity = SystemClock.elapsedRealtime()
@@ -189,13 +191,28 @@ class AssistantService : Service(), RecognitionListener {
         }
     }
 
-    override fun onFinalResult(hypothesis: org.vosk.Hypothesis) {
-        val text = textOf(hypothesis)
+    override fun onResult(hypothesis: String) {
+        handleFinal(hypothesis)
+    }
+
+    override fun onFinalResult(hypothesis: String) {
+        handleFinal(hypothesis)
+    }
+
+    private fun handleFinal(json: String) {
+        val text = extractText(json, "text")
+        val now = SystemClock.elapsedRealtime()
         when (mode) {
             Mode.WAKE -> if (isWakePhrase(text)) enterActiveMode()
             Mode.ACTIVE -> {
-                lastActivity = SystemClock.elapsedRealtime()
-                if (text.isNotBlank()) handleCommand(text)
+                lastActivity = now
+                if (text.isNotBlank() &&
+                    !(text == lastHandled && now - lastHandledAt < DUPLICATE_WINDOW_MS)
+                ) {
+                    lastHandled = text
+                    lastHandledAt = now
+                    handleCommand(text)
+                }
             }
             Mode.LOADING -> Unit
         }
@@ -279,6 +296,7 @@ class AssistantService : Service(), RecognitionListener {
         private const val CHANNEL_ALERTS = "alerts"
         private const val ACTIVE_TIMEOUT_MS = 10_000L
         private const val WAKE_COOLDOWN_MS = 2_000L
+        private const val DUPLICATE_WINDOW_MS = 3_000L
         private const val WAKE_GRAMMAR =
             "[\"hey phone\", \"hey assistant\", \"ok phone\", \"[unk]\"]"
         private val WAKE_PHRASE_REGEX = Regex("(hey|ok)\\s*(phone|assistant)")
