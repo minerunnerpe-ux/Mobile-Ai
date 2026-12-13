@@ -140,6 +140,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val ACTION_LOG = "com.minerunner.mobileai.LOG"
         const val EXTRA_LOG = "text"
+        const val KEY_NAME = "name"
     }
 }
 

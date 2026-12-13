@@ -190,7 +190,7 @@ class AssistantService : Service(), RecognitionListener {
         if (mode == Mode.LOADING) return
         if (speaking) return
         if (mode == Mode.WAKE) {
-            restartRecognizer(WAKE_GRAMMAR)
+            restartRecognizer(wakeGrammar())
         } else {
             restartRecognizer(null)
         }
