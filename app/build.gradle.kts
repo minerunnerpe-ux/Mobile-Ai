@@ -1,4 +1,5 @@
 import java.net.URL
+import java.util.UUID
 import java.util.zip.ZipFile
 
 plugins {
@@ -65,7 +66,7 @@ val downloadVoskModel by tasks.registering {
         }
         val uuidFile = modelAssetDir.resolve("uuid")
         if (!uuidFile.exists()) {
-            uuidFile.writeText(java.util.UUID.randomUUID().toString())
+            uuidFile.writeText(UUID.randomUUID().toString())
             println("Generated missing model uuid file.")
         }
         println("Model assets: " + modelAssetDir.listFiles()?.joinToString(", ") { it.name })
