@@ -89,10 +89,6 @@ class AssistantService : Service(), RecognitionListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
         return START_STICKY
     }
 
@@ -313,20 +309,11 @@ class AssistantService : Service(), RecognitionListener {
     }
 
     private fun buildNotification(text: String): Notification {
-        val stopIntent = PendingIntent.getService(
-            this, 0,
-            Intent(this, AssistantService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
         return Notification.Builder(this, CHANNEL_STATUS)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Mobile AI")
             .setContentText(text)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                "Stop", stopIntent
-            ).build())
             .build()
     }
 
@@ -336,7 +323,6 @@ class AssistantService : Service(), RecognitionListener {
         private const val NOTIF_ID = 1
         private const val CHANNEL_STATUS = "status"
         private const val CHANNEL_ALERTS = "alerts"
-        private const val ACTION_STOP = "com.minerunner.mobileai.STOP"
         private const val ACTIVE_TIMEOUT_MS = 10_000L
         private const val WAKE_COOLDOWN_MS = 2_000L
         private const val DUPLICATE_WINDOW_MS = 3_000L
