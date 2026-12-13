@@ -1,88 +1,127 @@
-# Mobile AI — fully offline wake-word voice assistant for Android
+# Mobile AI — your own offline voice assistant
 
-A private voice assistant that runs **100% on your phone with zero internet**:
-wake word ("hey phone"), offline speech recognition (Vosk), an on-device rule
-brain, and Android's built-in text-to-speech voice. The app has **no internet
-permission at all** — your voice physically cannot leave the phone.
+## What is this? (plain English)
 
-Built for low-end hardware like a Galaxy A05s (4 GB RAM) — no cloud, no Termux.
+This is a small app for your Android phone. You tap a button, and it listens
+for you to say **"hey phone"**. Then you can ask it things like:
 
-## What it can do (all offline)
+- "what time is it?"
+- "set a timer for 5 minutes"
+- "remember my birthday is June 5" (and later ask "when is my birthday?")
+- "open calculator"
+- "flashlight on"
+- "what is 12 times 8"
 
-- **Wake word**: always-on listening for **"hey phone"** (or "hey assistant")
-- **Time & date**: "what time is it", "what day is it"
-- **Timers**: "set a timer for 5 minutes", "cancel the timer"
-- **Reminders**: "remind me in 10 minutes to call mom", "remind me to stretch"
-- **Memory**: "remember my birthday is June 5" → later "when is my birthday"
-- **Apps**: "open calculator", "open whatsapp"
-- **Flashlight**: "flashlight on", "flashlight off", "toggle the flashlight"
-- **Battery**: "what's my battery"
-- **Math**: "what is 24 times 8"
-- Small talk: "hello", "who are you", "thank you"
+It talks back out loud. It works **with no internet at all** — nothing you say
+ever leaves your phone.
 
-## How to build it (one-time, needs a PC)
+## Words you'll see (tiny dictionary)
 
-There is no way to compile an Android app on the phone itself without Termux,
-so you need **one ~20-minute session with Android Studio on any computer**.
-After that, everything happens on your phone, forever offline.
-
-1. Install [Android Studio](https://developer.android.com/studio) on a PC.
-2. `Code` → `Get from VCS` → paste this repo URL → open the project.
-   If Studio asks about a missing Gradle wrapper, let it use its default Gradle.
-3. Let it sync. The first build **downloads the 40 MB Vosk voice model once**
-   and bundles it inside the APK (that is the last time anything touches the
-   internet).
-4. Enable **Developer options** on your phone (tap "Build number" 7 times in
-   Settings → About phone), enable **USB debugging**, plug in the phone, and
-   press **Run** in Android Studio. Or use `Build` → `Build APKs` and copy the
-   APK to the phone to install it.
-
-## Using it
-
-1. Open **Mobile AI**, grant microphone + notification permissions.
-2. Tap **Start listening**.
-3. Say **"hey phone"** → you'll hear a beep → say your command.
-4. After ~10 seconds of silence it goes back to wake-word listening.
-
-### Important Samsung settings
-
-Samsung kills background apps aggressively. For reliable always-on listening:
-
-- Settings → Apps → Mobile AI → Battery → **Unrestricted**
-- Settings → Battery → Background usage limits → remove Mobile AI from
-  "Sleeping apps" / "Deep sleeping apps"
-
-## Privacy
-
-- No `INTERNET` permission in the manifest: the OS blocks all network access.
-- Speech recognition (Vosk), the brain, and the voice (system TTS) all run
-  on-device.
-- Your memory notes live only in the app's private storage.
-
-## Project layout
-
-```
-app/src/main/java/com/minerunner/mobileai/
-  MainActivity.kt      UI, permissions, model unpacking
-  AssistantService.kt  Always-on wake word, Vosk streaming, TTS, state machine
-  Brain.kt             Intent parsing + actions (timers, apps, torch, math…)
-  MemoryStore.kt       remember/recall facts (JSON in private storage)
-app/build.gradle.kts   Downloads + bundles the Vosk model at build time
-```
-
-## Troubleshooting
-
-| Problem | Fix |
+| Word | What it actually means |
 |---|---|
-| Gradle sync fails on `vosk-android:0.4.54` | Change the version in `app/build.gradle.kts` to `0.4.50` |
-| Build says network blocked | The one-time model download needs normal internet on the PC (corporate proxies can block it) |
-| Assistant stops listening in your pocket | Apply the Samsung battery settings above |
-| Wake word too sensitive/insensitive | Say "hey phone" clearly with a short pause before the command |
+| **Android Studio** | A free program for your computer that turns code into an app you can install |
+| **Gradle / sync** | The first time you open a project, the computer downloads some free parts it needs. "Syncing" = that download. Waiting is normal. |
+| **APK** | The app file for Android (like an .exe for Windows) |
+| **USB debugging** | A phone switch that lets your computer put the app on your phone |
+| **Run ▶** | The green button that puts the app on your phone and opens it |
 
-## Future upgrade path
+## What you need
 
-The 4 GB RAM / Adreno 610 GPU in this phone class is below the floor for a
-smooth on-device LLM (even 0.5B models crawl on its CPU). If you later want a
-chatty LLM brain, the cleanest offline option is swapping `Brain.kt`'s fallback
-for MediaPipe's LLM Inference API with a Gemma 2B int4 model — it will run,
-just slowly, and only if you accept ~1.5 GB of RAM pressure.
+1. The phone (you have it ✅)
+2. A Windows/Mac computer **one time only**, to turn this code into an app
+3. The USB cable that charges your phone
+
+After the one-time setup you never need the computer again.
+
+---
+
+## Do this, step by step
+
+### Part 1 — on the computer (one time)
+
+**Step 1.** Download and install **Android Studio** (free):
+https://developer.android.com/studio
+It's a big download (about 1 GB) — just click Next, Next, Finish on everything.
+
+**Step 2.** Open Android Studio. Click **"Get from VCS"** (or File → New →
+Project from Version Control). Paste this address:
+
+```
+https://github.com/minerunnerpe-ux/Mobile-Ai.git
+```
+
+Click **Clone**. Wait for it to open.
+
+**Step 3.** Now it will say **"Syncing"** or show progress bars at the bottom.
+**This is normal — it's downloading free parts. It can take 10–20 minutes.**
+Just wait until the bars stop.
+
+- If a red error appears at the end → take a screenshot of it and send it to
+  me. That's it.
+
+**Step 4.** If there were no errors, you're done with the computer forever.
+(There is one extra button-press below in Part 3 if you use the cable method.)
+
+### Part 2 — on the phone (one time)
+
+**Step 5.** Turn on "USB debugging":
+
+1. Open **Settings** on your phone
+2. Tap **About phone** → tap **Software information**
+3. Find **Build number** and tap it **7 times fast**
+   (it will say "You are now a developer!")
+4. Go back to Settings → you'll find a new item: **Developer options**
+5. Open it and switch **USB debugging** ON
+
+**Step 6.** Plug the phone into the computer with the charging cable.
+A message appears on the phone: "Allow USB debugging?" → tap **Allow**.
+
+### Part 3 — put the app on the phone
+
+**Step 7 (cable way — easiest).** In Android Studio, pick your phone's name in
+the dropdown at the top, then press the big green **▶ Run** button.
+
+- The **first time** it also downloads one extra file (the voice, ~40 MB).
+  Wait a few minutes. This is the **only** time the app world touches the
+  internet — after this, the app works with internet switched off.
+
+**Step 7 (no cable way).** In Android Studio: menu **Build → Build App Bundle(s)
+/ APK(s) → Build APK(s)**. When it finishes, click **locate** in the little
+popup — you get a file called `app-debug.apk`. Send that file to your phone
+(email, WhatsApp to yourself, USB copy), open it on the phone, and allow
+"Install from unknown sources" when it asks.
+
+### Part 4 — use it!
+
+**Step 8.** Open the **Mobile AI** app on your phone.
+
+- It asks for **microphone** and **notifications** permission → tap **Allow**
+- Tap **Start listening**
+
+**Step 9.** Say: **"hey phone"** — you'll hear a beep. Then say:
+
+- "what time is it"
+- "set a timer for 1 minute"
+- "remember my favorite color is blue"
+- "when is my favorite color?"
+- "what's my battery"
+
+After 10 seconds of quiet it goes back to sleep, waiting for "hey phone" again.
+
+**Step 10 (important for Samsung).** So the phone doesn't kill the app:
+
+1. Settings → Apps → **Mobile AI** → Battery → **Unrestricted**
+2. Settings → Battery → Background usage limits → make sure Mobile AI is
+   **not** in "Sleeping apps" / "Deep sleeping apps"
+
+---
+
+## Something not working?
+
+| What you see | What to do |
+|---|---|
+| Red error while syncing (Step 3) | Screenshot it and send it to me — I'll fix it |
+| "No devices" when pressing Run | Check the cable, and that you tapped "Allow" on the phone |
+| App opens but doesn't hear you | Check mic permission: Settings → Apps → Mobile AI → Permissions |
+| It stops listening after a while | Do Step 10 (Samsung battery settings) |
+| It hears you but no voice replies | Install an English text-to-speech voice: Settings → General management → Text-to-speech |
