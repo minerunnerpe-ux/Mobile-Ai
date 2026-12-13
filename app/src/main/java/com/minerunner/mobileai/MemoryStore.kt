@@ -36,3 +36,22 @@ class MemoryStore(context: Context) {
         return null
     }
 }
+
+class NotesStore(context: Context) {
+    private val file = File(context.filesDir, "notes.txt")
+
+    fun add(line: String) {
+        file.appendText(line.trim() + "\n")
+    }
+
+    fun read(): List<String> {
+        if (!file.exists()) return emptyList()
+        return file.readLines().filter { it.isNotBlank() }
+    }
+
+    fun clear(): Int {
+        val count = read().size
+        file.delete()
+        return count
+    }
+}

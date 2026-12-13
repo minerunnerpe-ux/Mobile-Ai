@@ -19,8 +19,10 @@ import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import android.util.Log
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.random.Random
 
 class Brain(
     private val context: Context,
@@ -28,6 +30,7 @@ class Brain(
     private val say: (String) -> Unit
 ) {
     private val memory = MemoryStore(context)
+    private val notes = NotesStore(context)
     private val assistantName = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         .getString("name", "Mobile AI") ?: "Mobile AI"
     private var torchOn = false
@@ -45,8 +48,14 @@ class Brain(
         val t = raw.trim().lowercase(Locale.US)
         if (t.isBlank()) return ""
 
-        if (t.contains(Regex("hello|hi there|good morning|good evening|good afternoon"))) {
-            return "Hello! I'm listening."
+        if (t.contains(Regex("\\b(hello|hi there|hi |hey |good morning|good afternoon|good evening)"))) {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val part = when {
+                hour < 12 -> "Good morning"
+                hour < 18 -> "Good afternoon"
+                else -> "Good evening"
+            }
+            return "$part! $assistantName here. What do you need?"
         }
         Regex("(?:your name is|call you|i'?ll call you) (.+)")
             .find(t)?.let {
@@ -60,12 +69,64 @@ class Brain(
                     "I'll answer to \"hey ${name.lowercase()}\"."
             }
 
+        if (t.contains("how are you")) {
+            return "Running smooth — everything stays on this phone. How are you?"
+        }
         if (t.contains("who are you") || t.contains("your name")) {
             return "I'm $assistantName, your offline assistant."
         }
         if (t.contains("thank you")) {
             return "You're welcome."
         }
+        if (t.contains(Regex("what can you do|^help\\b"))) {
+            return "I can tell time and date, call people, set timers and reminders, " +
+                "remember facts, take notes, open apps, use the flashlight, " +
+                "report the battery, do math, flip coins, roll dice, " +
+                "tell jokes and share fun facts."
+        }
+        if (t.contains("flip a coin")) {
+            return if (Random.nextBoolean()) "Heads." else "Tails."
+        }
+        if (t.contains(Regex("roll (a |the )?(die|dice)"))) {
+            return "You rolled a ${Random.nextInt(1, 7)}."
+        }
+        Regex("random number (?:between|from) (\\d+) (?:and|to) (\\d+)")
+            .find(t)?.let {
+                val a = it.groupValues[1].toInt()
+                val b = it.groupValues[2].toInt()
+                return "Your number is ${Random.nextInt(minOf(a, b), maxOf(a, b) + 1)}."
+            }
+        if (t.contains(Regex("tell me a joke|another joke|make me laugh"))) {
+            return jokes[Random.nextInt(jokes.size)]
+        }
+        if (t.contains(Regex("tell me (something|a fun fact|a fact|an interesting fact)|fun fact"))) {
+            return facts[Random.nextInt(facts.size)]
+        }
+
+        Regex("(?:take a note|make a note|note that|write down)[:,]? (.+)")
+            .find(t)?.let {
+                notes.add(it.groupValues[1])
+                return "Noted."
+            }
+        if (t.contains(Regex("read (my |the )?notes|what are my notes"))) {
+            val all = notes.read()
+            return if (all.isEmpty()) {
+                "You have no notes yet."
+            } else {
+                "Your latest notes: " + all.takeLast(3).joinToString("; ")
+            }
+        }
+        if (t.contains(Regex("delete (my |the )?notes|clear (my |the )?notes"))) {
+            val count = notes.clear()
+            return if (count == 0) "You had no notes." else "Deleted $count notes."
+        }
+
+        Regex("what(?:'s| is) (\\d+) ?%?(?: percent)? of (\\d+)")
+            .find(t)?.let {
+                val pct = it.groupValues[1].toDouble()
+                val total = it.groupValues[2].toDouble()
+                return "That's ${format(pct * total / 100.0)}."
+            }
         if (t.contains(Regex("what.*time|time is it"))) {
             return "It's ${SimpleDateFormat("h:mm a", Locale.US).format(Date())}."
         }
@@ -350,6 +411,32 @@ class Brain(
 
     companion object {
         private const val ALERTS_CHANNEL = "alerts"
+
+        private val jokes = listOf(
+            "Why don't scientists trust atoms? Because they make up everything!",
+            "What do you call a fake noodle? An impasta!",
+            "Why did the phone go to therapy? It lost all its contacts!",
+            "Why do programmers prefer dark mode? Because light attracts bugs!",
+            "What did the ocean say to the beach? Nothing, it just waved.",
+            "Why did the scarecrow win an award? He was outstanding in his field.",
+            "What do you call cheese that isn't yours? Nacho cheese!",
+            "Why can't your nose be 12 inches long? Because then it would be a foot!",
+            "What has ears but can't hear? A cornfield!",
+            "I told my phone a joke about airplanes. It went right over its head."
+        )
+
+        private val facts = listOf(
+            "Honey never spoils. Archaeologists found 3000 year old honey that was still good to eat.",
+            "An octopus has three hearts.",
+            "A day on Venus is longer than its year.",
+            "Bananas are berries, but strawberries are not.",
+            "Your phone has more computing power than the computers that sent humans to the Moon.",
+            "Sharks existed on Earth before trees did.",
+            "The Eiffel Tower grows about 15 centimeters taller in summer heat.",
+            "There are more possible chess games than atoms in the observable universe.",
+            "Hot water can freeze faster than cold water. It's called the Mpemba effect.",
+            "A bolt of lightning is about five times hotter than the surface of the Sun."
+        )
     }
 }
 
