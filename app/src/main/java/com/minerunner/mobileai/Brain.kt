@@ -171,7 +171,7 @@ class Brain(
             return openCategory(Intent.CATEGORY_APP_MUSIC, "music")
         }
         if (t.contains(Regex("take (a|another) (photo|picture|selfie)|open (the )?camera"))) {
-            return openCategory(Intent.CATEGORY_APP_CAMERA, "camera")
+            return openAction("android.media.action.STILL_IMAGE_CAMERA", "camera")
         }
         if (t.contains(Regex("open (?:the )?(?:wi-?fi|internet|network) settings"))) {
             return openSettings(Settings.ACTION_WIFI_SETTINGS)
@@ -227,6 +227,16 @@ class Brain(
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(category)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return if (intent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(intent)
+            ""
+        } else {
+            "I couldn't find a $label app on this phone."
+        }
+    }
+
+    private fun openAction(action: String, label: String): String {
+        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return if (intent.resolveActivity(context.packageManager) != null) {
             context.startActivity(intent)
             ""
