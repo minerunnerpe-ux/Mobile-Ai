@@ -623,7 +623,7 @@ class AssistantService : Service(), RecognitionListener {
                 f.appendText(stamp + " " + line + "\n")
                 if (f.length() > 200_000L) {
                     val text = f.readText()
-                    f.writeText(text.substring(text.length - 100_000L))
+                    f.writeText(text.substring(text.length - 100_000))
                 }
             } catch (e: Exception) {
             }
