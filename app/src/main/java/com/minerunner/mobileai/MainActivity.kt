@@ -104,6 +104,10 @@ class MainActivity : AppCompatActivity() {
             - Remember that my wifi password is 12345 ... then: What's my wifi password?
             - Learn that pizza time means set a timer for 30 minutes
             - Speak arabic / Speak english
+            - Say: let's talk — he stays listening without the wake word until you say: stop talking
+            - He checks on you now and then like a friend. Say: friend mode off to stop it
+            - Say: again — he repeats the last thing he did
+            - Brightness up / Brightness to 60% / Uninstall WhatsApp
 
             الأوامر (عربي):
             - الساعة كام؟ / النهارده كام؟
@@ -117,6 +121,10 @@ class MainActivity : AppCompatActivity() {
             - اتعلم ان وقت البيتزا يعني حط تايمر 30 دقيقة
             - انسى وقت البيتزا (لينسي حاجة اتعلملك)
             - اتكلم انجليزي للتحويل للإنجليزي
+            - قول: يلا نتكلم — هيفضل سامعك من غير كلمة السحب لحد ما تقول: خلاص كفاية
+            - هو بيأسأل عليك كل شوية زي الصاحب. قول: اقفل وضع الصاحب لو مش عايز
+            - قول: تاني — يعيد آخر حاجة عملها
+            - السطوع اعلي / السطوع اقل / امسح واتساب
 
             GOOD TO KNOW:
             - Everything works offline, except questions he answers out loud (those need internet).

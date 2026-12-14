@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
@@ -45,6 +46,16 @@ class Brain(
     private val scheduled = mutableListOf<Runnable>()
     private val skills = SkillStore(context)
     private var pendingLearn: String? = null
+    private var lastActionCommand: String? = null
+    private val friendTick = object : Runnable {
+        override fun run() {
+            try {
+                friendSay()
+            } catch (e: Exception) {
+            }
+            handler.postDelayed(this, FRIEND_INTERVAL_MS)
+        }
+    }
     private val optimizer = object : Runnable {
         override fun run() {
             PhoneOptimizer.optimize(context)
@@ -58,6 +69,7 @@ class Brain(
             NotificationChannel(ALERTS_CHANNEL, "Timers and reminders", NotificationManager.IMPORTANCE_DEFAULT)
         )
         handler.postDelayed(optimizer, OPTIMIZE_INTERVAL_MS)
+        handler.postDelayed(friendTick, FRIEND_INTERVAL_MS)
     }
 
     private var depth = 0
@@ -103,6 +115,23 @@ class Brain(
                 }
             }
 
+        if (t.contains(Regex("friend mode off|stop checking on me"))) {
+            prefs.edit().putBoolean("friend_mode", false).apply()
+            return "Done — I'll only speak when you ask."
+        }
+        if (t.contains(Regex("friend mode on|be my friend|check on me"))) {
+            prefs.edit().putBoolean("friend_mode", true).apply()
+            return "Friends it is. I'll check on you now and then."
+        }
+        if (t.contains(Regex("stop talking|end the chat|stop the chat"))) {
+            prefs.edit().remove("chat_mode").apply()
+            return "Okay — wake me with your name when you need me."
+        }
+        if (t.contains(Regex("let's talk|lets talk|chat with me|talk to me"))) {
+            prefs.edit().putBoolean("chat_mode", true).apply()
+            return "I'm all ears — talk to me. Say 'stop talking' when we're done."
+        }
+
         val unknown = pendingLearn
         if (unknown != null && t != unknown && isActionCommand(t)) {
             pendingLearn = null
@@ -130,6 +159,12 @@ class Brain(
         }
 
         skills.recall(t)?.let { return handle(it) }
+
+        if (t.contains(Regex("^(again|do it again|once more|repeat that|one more time)\\b"))) {
+            val last = lastActionCommand
+            return if (last != null) handle(last) else "Nothing to repeat yet."
+        }
+        lastActionCommand = t
 
         if (t.contains(Regex("\\b(hello|hi there|hi |hey |good morning|good afternoon|good evening)"))) {
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -165,6 +200,28 @@ class Brain(
         if (t.contains("thank you")) {
             return "You're welcome."
         }
+        if (t.contains("good night")) {
+            return "Good night! I'll keep watching the phone. Say 'wake me up at 7' if you want."
+        }
+        if (t.contains(Regex("i(')?m (bored|so bored)"))) {
+            return "Want a joke, a fun fact, some music — or should we just talk?"
+        }
+        if (t.contains(Regex("i(')?m (sad|feeling down|not okay|not ok)"))) {
+            return "I'm right here with you. Want a joke, some music, or just to talk?"
+        }
+        if (t.contains("i love you")) {
+            return "And I've got your back, always."
+        }
+        if (t.contains(Regex("you(')?re the best|good job|well done|you did great"))) {
+            return "Thanks! You built me, after all."
+        }
+        if (t.contains(Regex("what(')?s up|how(')?s it going"))) {
+            return "All systems smooth and listening. What do you need?"
+        }
+        if (t.contains("how was your day")) {
+            return "Quiet and busy listening for you — the best kind of day."
+        }
+
         if (t.contains(Regex("what can you do|^help\\b"))) {
             return "I can tell time and date, call and text people, set alarms, timers " +
                 "and reminders, remember facts, take notes, convert units, control " +
@@ -293,6 +350,21 @@ class Brain(
         if (t.contains("battery settings") || t.contains("battery saver")) {
             return openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS)
         }
+        if (t.contains(Regex("brightness (up|higher)"))) {
+            return adjustBrightness(40)
+        }
+        if (t.contains(Regex("brightness (down|lower)"))) {
+            return adjustBrightness(-40)
+        }
+        if (t.contains(Regex("turn (up|raise) (the )?brightness"))) {
+            return adjustBrightness(40)
+        }
+        if (t.contains(Regex("turn (down|lower) (the )?brightness"))) {
+            return adjustBrightness(-40)
+        }
+        Regex("brightness (?:to |at |level )?(\\d{1,3})\\b").find(t)?.let {
+            return setBrightness(it.groupValues[1].toInt())
+        }
         if (t.contains("display settings") || t.contains("brightness settings")) {
             return openSettings(Settings.ACTION_DISPLAY_SETTINGS)
         }
@@ -334,6 +406,8 @@ class Brain(
 
         Regex("(?:search(?: for| the web for)?|google|look up) (.+)")
             .find(t)?.let { backgroundSearch(it.groupValues[1].trim()); return "" }
+
+        Regex("uninstall (.+)").find(t)?.let { return uninstallApp(it.groupValues[1]) }
 
         Regex("(?:open|launch|start) (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
 
@@ -520,18 +594,26 @@ class Brain(
         return ""
     }
 
-    private fun openApp(query: String): String {
+    private fun findAppByLabel(query: String): ResolveInfo? {
         val pm = context.packageManager
         val activities = pm.queryIntentActivities(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
         )
-        val wanted = query.trim()
-        val match = activities.firstOrNull {
+        val wanted = query.trim().lowercase(Locale.US)
+        activities.firstOrNull {
             it.loadLabel(pm).toString().lowercase(Locale.US).contains(wanted)
+        }?.let { return it }
+        return activities.minByOrNull {
+            Text.levenshtein(wanted, it.loadLabel(pm).toString().lowercase(Locale.US))
+        }?.takeIf {
+            Text.levenshtein(wanted, it.loadLabel(pm).toString().lowercase(Locale.US)) <=
+                maxOf(2, wanted.length / 3)
         }
-        if (match == null) {
-            return openAppList()
-        }
+    }
+
+    private fun openApp(query: String): String {
+        val pm = context.packageManager
+        val match = findAppByLabel(query) ?: return openAppList()
         val launch = pm.getLaunchIntentForPackage(match.activityInfo.packageName)
         return if (launch != null) {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -914,6 +996,12 @@ class Brain(
 
         skills.recall(t)?.let { return handle(it) }
 
+        if (t.contains(Regex("^(تاني|كرر|اعملها تاني|نفس الطلب)"))) {
+            val last = lastActionCommand
+            return if (last != null) handle(last) else "مفيش حاجة أكررها لحد دلوقتي."
+        }
+        lastActionCommand = t
+
         if (t.contains("انجليزي")) {
             return if ((prefs.getString("lang", "en") ?: "en") == "en") {
                 "I'm already talking English."
@@ -924,6 +1012,22 @@ class Brain(
         }
         if (t.contains("عربي")) {
             return "أنا كلمك عربي أصلا. تحب أعمل ايك؟"
+        }
+        if (t.contains(Regex("اقفل وضع الصاحب|بطل تقول كلام من نفسك"))) {
+            prefs.edit().putBoolean("friend_mode", false).apply()
+            return "تمام — مش هتكلم غير لما تناديني."
+        }
+        if (t.contains(Regex("شغل وضع الصاحب|خليك صاحبي|بقالي صاحبي"))) {
+            prefs.edit().putBoolean("friend_mode", true).apply()
+            return "تمام يا صاحبي، هأسأل عليك كل شوية."
+        }
+        if (t.contains(Regex("بطل نتكلم|خلاص كفاية|اسكت لحد ما اناديك"))) {
+            prefs.edit().remove("chat_mode").apply()
+            return "تمام — ناديني باسمي لما تحب."
+        }
+        if (t.contains(Regex("يلا نتكلم|اتكلم معايا|نتكلم مع بعض"))) {
+            prefs.edit().putBoolean("chat_mode", true).apply()
+            return "أنا سامعك، اتكلم براحتك. لما تخلص قول: خلاص كفاية."
         }
 
         if (t.contains(Regex("ازيك|عامل ايه|اهلا|سلام|هاي|هلا|صباح الخير|مساء الخير"))) {
@@ -947,8 +1051,27 @@ class Brain(
         if (t.contains(Regex("شكرا|متشكر|تسلم"))) {
             return "العفو، دايما في خدمتك."
         }
+        if (t.contains(Regex("تصبح على|تصبح علي"))) {
+            return "تصبح علي خير! أنا هفضل صاحي على الموبايل."
+        }
+        if (t.contains("زهقت") || t.contains("ممل")) {
+            return "تحب نكتة، معلومة، موسيقي — ولا نتكلم بس؟"
+        }
+        if (t.contains("زعلان") || t.contains("مكسور") || t.contains("مش قادر")) {
+            return "أنا معاك. تحب نكتة ترفعك، موسيقي، ولا نتكلم؟"
+        }
+        if (t.contains("بحبك")) {
+            return "وأنا معاك دايما."
+        }
+        if (t.contains(Regex("انت احسن|جامد|شغل عالي|برافو"))) {
+            return "ده واجبي!"
+        }
+        if (t.contains(Regex("اخبارك|اي الاخبار|إيه الأخبار"))) {
+            return "كله تمام الحمد لله. انت عامل ايه؟"
+        }
+
         if (t.contains(Regex("بتعمل ايه|تعرف تعمل ايه|قدراتك|ايه اللي تعرف تعمله"))) {
-            return "أنا أعمل كل حاجة: أصحيك في الوقت، أفكرك بأي حاجة، أتكلم مع أي حد، أبعت رسايل، أفتح أي برنامج، " +
+            return "أنا أعمل كل حاجة: أصحيك في الوقت، أفكرك بأي حاجة، أتكلم مع أي حد، أبعت رسايل، أفتح أي برنامج، أتحكم في الإضاءة والصوت والأغاني، " +
                 "أنور الكشاف، أصور، أشغل أغاني، أظبط الصوت، أحسب، أحول وحدات، أجاوب على أي سؤال، " +
                 "وأتعلم أي حاجة جديدة انت تعلمني إياها. قول: اتعلم ان كذا يعني كذا."
         }
@@ -1053,7 +1176,13 @@ class Brain(
         if (t.contains(Regex("وضع التوفير|توفير الطاقه|توفير الطاقة"))) {
             return openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS)
         }
-        if (t.contains(Regex("اعدادات الشاشه|السطوع"))) {
+        if (t.contains(Regex("السطوع اعلي|زود السطوع|زود الاضاءه|اعلي الاضاءه"))) {
+            return adjustBrightness(40)
+        }
+        if (t.contains(Regex("السطوع اقل|قلل السطوع|قلل الاضاءه|واطي الاضاءه"))) {
+            return adjustBrightness(-40)
+        }
+        if (t.contains("اعدادات الشاشه")) {
             return openSettings(Settings.ACTION_DISPLAY_SETTINGS)
         }
         if (t.contains(Regex("اعدادات التخزين|مساحة التخزين"))) {
@@ -1074,6 +1203,10 @@ class Brain(
                 AudioManager.STREAM_RING
             )
         }
+        Regex("(?:امسح|احذف|شيل) (?:تطبيق )?(.+)").find(t)?.let {
+            return uninstallApp(it.groupValues[1])
+        }
+
         Regex("(?:^| )(?:افتح|شغل) (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
         if (t.contains(Regex("رد على الاتصال|اقبل الاتصال|رد عليه|ارده"))) {
             return answerCall()
@@ -1191,9 +1324,89 @@ class Brain(
             .containsMatchIn(t.trim())
     }
 
+    private fun adjustBrightness(delta: Int): String {
+        if (!Settings.System.canWrite(context)) {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return "Allow me to modify system settings once, and I'll handle brightness from now on."
+        }
+        return try {
+            val cur = Settings.System.getInt(
+                context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128
+            )
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                (cur + delta).coerceIn(10, 255)
+            )
+            ""
+        } catch (e: Exception) {
+            "I couldn't change the brightness."
+        }
+    }
+
+    private fun setBrightness(value: Int): String {
+        if (!Settings.System.canWrite(context)) {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return "Allow me to modify system settings once, and I'll handle brightness from now on."
+        }
+        return try {
+            Settings.System.putInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                value.coerceIn(10, 255)
+            )
+            ""
+        } catch (e: Exception) {
+            "I couldn't change the brightness."
+        }
+    }
+
+    private fun uninstallApp(query: String): String {
+        val match = findAppByLabel(query)
+            ?: return "I couldn't find an app called $query."
+        context.startActivity(
+            Intent(Intent.ACTION_DELETE, Uri.parse("package:" + match.activityInfo.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return ""
+    }
+
+    private fun friendSay() {
+        if (!prefs.getBoolean("friend_mode", true)) return
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (hour < 9 || hour >= 23) return
+        if (Random.nextInt(100) >= 35) return
+        val ar = (prefs.getString("lang", "en") ?: "en") == "ar"
+        val lines = if (ar) arFriendLines else friendLines
+        say(lines[Random.nextInt(lines.size)])
+    }
+
+    private val friendLines = listOf(
+        "Just checking on you — everything's running smooth.",
+        "Remember to drink some water.",
+        "If you need anything, you know I'm here.",
+        "Miss me? Just say hey.",
+        "Quick tip: say 'learn that X means Y' and I'll do it forever."
+    )
+
+    private val arFriendLines = listOf(
+        "بس بأسأل عليك، كله تمام؟",
+        "فاكرب تشرب مية.",
+        "لو محتاج أي حاجة، أنا هنا.",
+        "وحشتني، قول هي موبايل.",
+        "نصيحة: قول اتعلم ان كذا يعني كذا وأعملها ليك دايما."
+    )
+
     companion object {
         private const val ALERTS_CHANNEL = "alerts"
         private const val OPTIMIZE_INTERVAL_MS = 30 * 60_000L
+        private const val FRIEND_INTERVAL_MS = 45 * 60_000L
 
         private val jokes = listOf(
             "Why don't scientists trust atoms? Because they make up everything!",

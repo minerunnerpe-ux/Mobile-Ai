@@ -328,9 +328,14 @@ class AssistantService : Service(), RecognitionListener {
 
     private val idleCheck = object : Runnable {
         override fun run() {
+            val chat = getSharedPreferences("settings", MODE_PRIVATE)
+                .getBoolean("chat_mode", false)
+            val timeout = if (chat) CHAT_TIMEOUT_MS else ACTIVE_TIMEOUT_MS
             if (mode == Mode.ACTIVE &&
-                SystemClock.elapsedRealtime() - lastActivity > ACTIVE_TIMEOUT_MS
+                SystemClock.elapsedRealtime() - lastActivity > timeout
             ) {
+                getSharedPreferences("settings", MODE_PRIVATE)
+                    .edit().remove("chat_mode").apply()
                 startWakeMode()
             }
             handler.postDelayed(this, 1000)
@@ -657,6 +662,7 @@ class AssistantService : Service(), RecognitionListener {
         private const val WAKE_COOLDOWN_MS = 2_000L
         private const val DUPLICATE_WINDOW_MS = 3_000L
     private const val HEALTH_INTERVAL_MS = 60_000L
+    private const val CHAT_TIMEOUT_MS = 90_000L
 
         @Volatile
         var isRunning = false
