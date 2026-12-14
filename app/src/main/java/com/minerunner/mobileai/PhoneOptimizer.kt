@@ -19,7 +19,13 @@ object PhoneOptimizer {
         "wallet", "bank", "health", "clock"
     )
 
+    @Volatile
+    private var lastRun = 0L
+
     fun optimize(context: Context) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastRun < 5 * 60_000L) return
+        lastRun = now
         Thread {
             try {
                 val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager

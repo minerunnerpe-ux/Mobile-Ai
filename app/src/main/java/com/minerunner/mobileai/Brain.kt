@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.content.pm.ResolveInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
@@ -16,6 +15,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
+import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.telecom.TelecomManager
@@ -46,6 +46,10 @@ class Brain(
     private val scheduled = mutableListOf<Runnable>()
     private val skills = SkillStore(context)
     private var pendingLearn: String? = null
+    @Volatile private var contactsCache: List<Pair<String, String>>? = null
+    @Volatile private var contactsCacheAt = 0L
+    @Volatile private var appsCache: List<Pair<String, String>>? = null
+    @Volatile private var appsCacheAt = 0L
     private var lastActionCommand: String? = null
     private val friendTick = object : Runnable {
         override fun run() {
@@ -70,6 +74,8 @@ class Brain(
         )
         handler.postDelayed(optimizer, OPTIMIZE_INTERVAL_MS)
         handler.postDelayed(friendTick, FRIEND_INTERVAL_MS)
+        loadContactsAsync()
+        loadAppsAsync()
     }
 
     private var depth = 0
@@ -620,34 +626,96 @@ class Brain(
         return ""
     }
 
-    private fun findAppByLabel(query: String): ResolveInfo? {
-        val pm = context.packageManager
-        val activities = pm.queryIntentActivities(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
-        )
-        val wanted = query.trim().lowercase(Locale.US)
-        activities.firstOrNull {
-            it.loadLabel(pm).toString().lowercase(Locale.US).contains(wanted)
-        }?.let { return it }
-        return activities.minByOrNull {
-            Text.levenshtein(wanted, it.loadLabel(pm).toString().lowercase(Locale.US))
-        }?.takeIf {
-            Text.levenshtein(wanted, it.loadLabel(pm).toString().lowercase(Locale.US)) <=
-                maxOf(2, wanted.length / 3)
+    private fun findAppPackage(query: String): String? {
+        if (SystemClock.elapsedRealtime() - appsCacheAt > CACHE_TTL_MS) {
+            loadAppsAsync()
         }
+        val apps = appsCache ?: queryApps().also {
+            appsCache = it
+            appsCacheAt = SystemClock.elapsedRealtime()
+        }
+        if (apps.isEmpty()) return null
+        val wanted = query.trim().lowercase(Locale.US)
+        apps.firstOrNull { it.first.contains(wanted) }?.let { return it.second }
+        return apps.minByOrNull { Text.levenshtein(wanted, it.first) }
+            ?.takeIf { Text.levenshtein(wanted, it.first) <= maxOf(2, wanted.length / 3) }
+            ?.second
     }
 
     private fun openApp(query: String): String {
-        val pm = context.packageManager
-        val match = findAppByLabel(query) ?: return openAppList()
-        val launch = pm.getLaunchIntentForPackage(match.activityInfo.packageName)
+        val pkg = findAppPackage(query) ?: return openAppList()
+        val launch = context.packageManager.getLaunchIntentForPackage(pkg)
         return if (launch != null) {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(launch)
             ""
         } else {
-            "I couldn't launch that app."
+            openAppList()
         }
+    }
+
+    private fun queryContacts(): List<Pair<String, String>> {
+        if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return emptyList()
+        }
+        val list = mutableListOf<Pair<String, String>>()
+        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        context.contentResolver.query(
+            uri,
+            arrayOf(
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+            ),
+            null, null, null
+        )?.use { cursor ->
+            val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            while (cursor.moveToNext()) {
+                val number = cursor.getString(numIdx) ?: continue
+                val display = cursor.getString(nameIdx) ?: continue
+                val key = normalizeName(display)
+                if (key.isNotBlank()) list.add(Pair(key, number))
+            }
+        }
+        return list
+    }
+
+    private fun loadContactsAsync() {
+        Thread {
+            try {
+                contactsCache = queryContacts()
+                contactsCacheAt = SystemClock.elapsedRealtime()
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
+    private fun queryApps(): List<Pair<String, String>> {
+        val pm = context.packageManager
+        val list = mutableListOf<Pair<String, String>>()
+        val activities = pm.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
+        )
+        for (info in activities) {
+            try {
+                val label = info.loadLabel(pm).toString().lowercase(Locale.US)
+                if (label.isNotBlank()) list.add(Pair(label, info.activityInfo.packageName))
+            } catch (e: Exception) {
+            }
+        }
+        return list
+    }
+
+    private fun loadAppsAsync() {
+        Thread {
+            try {
+                appsCache = queryApps()
+                appsCacheAt = SystemClock.elapsedRealtime()
+            } catch (e: Exception) {
+            }
+        }.start()
     }
 
     private fun startCall(target: String): String {
@@ -684,27 +752,15 @@ class Brain(
         }
         val wanted = normalizeName(name)
         if (wanted.isBlank()) return null
-        val wantedTokens = wanted.split(" ").filter { it.isNotBlank() }
-        val contacts = mutableListOf<Pair<String, String>>()
-        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
-        context.contentResolver.query(
-            uri,
-            arrayOf(
-                ContactsContract.CommonDataKinds.Phone.NUMBER,
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
-            ),
-            null, null, null
-        )?.use { cursor ->
-            val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-            val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-            while (cursor.moveToNext()) {
-                val number = cursor.getString(numIdx) ?: continue
-                val display = cursor.getString(nameIdx) ?: continue
-                val key = normalizeName(display)
-                if (key.isNotBlank()) contacts.add(Pair(key, number))
-            }
+        if (SystemClock.elapsedRealtime() - contactsCacheAt > CACHE_TTL_MS) {
+            loadContactsAsync()
+        }
+        val contacts = contactsCache ?: queryContacts().also {
+            contactsCache = it
+            contactsCacheAt = SystemClock.elapsedRealtime()
         }
         if (contacts.isEmpty()) return null
+        val wantedTokens = wanted.split(" ").filter { it.isNotBlank() }
 
         contacts.firstOrNull { it.first == wanted }?.let { return it.second }
 
@@ -1418,10 +1474,10 @@ class Brain(
     }
 
     private fun uninstallApp(query: String): String {
-        val match = findAppByLabel(query)
+        val pkg = findAppPackage(query)
             ?: return "I couldn't find an app called $query."
         context.startActivity(
-            Intent(Intent.ACTION_DELETE, Uri.parse("package:" + match.activityInfo.packageName))
+            Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
         return ""
@@ -1539,6 +1595,7 @@ class Brain(
         private const val ALERTS_CHANNEL = "alerts"
         private const val OPTIMIZE_INTERVAL_MS = 30 * 60_000L
         private const val FRIEND_INTERVAL_MS = 45 * 60_000L
+        private const val CACHE_TTL_MS = 10 * 60_000L
 
         private val jokes = listOf(
             "Why don't scientists trust atoms? Because they make up everything!",
