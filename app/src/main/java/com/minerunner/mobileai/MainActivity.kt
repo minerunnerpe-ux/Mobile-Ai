@@ -108,6 +108,10 @@ class MainActivity : AppCompatActivity() {
             - He checks on you now and then like a friend. Say: friend mode off to stop it
             - Say: again — he repeats the last thing he did
             - Brightness up / Brightness to 60% / Uninstall WhatsApp
+            - Send a WhatsApp to mama saying I'm coming (opens the chat with your text ready)
+            - Play Despacito on youtube / play X on spotify
+            - Post to facebook / share on instagram (opens the app with your text ready)
+            - Navigate to home (starts Google Maps directions)
 
             الأوامر (عربي):
             - الساعة كام؟ / النهارده كام؟
@@ -125,6 +129,10 @@ class MainActivity : AppCompatActivity() {
             - هو بيأسأل عليك كل شوية زي الصاحب. قول: اقفل وضع الصاحب لو مش عايز
             - قول: تاني — يعيد آخر حاجة عملها
             - السطوع اعلي / السطوع اقل / امسح واتساب
+            - ابعت واتساب لماما يقول اني جاي (يفتح الشات والرسالة جاهزة)
+            - شغل شفيك علي يوتيوب / شغل اغنية علي سبوتيفاي
+            - انشر كذا علي فيسبوك / علي انستجرام
+            - وديني للبيت (يفتح خرايط جوجل على طول)
 
             GOOD TO KNOW:
             - Everything works offline, except questions he answers out loud (those need internet).

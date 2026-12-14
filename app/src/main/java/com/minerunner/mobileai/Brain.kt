@@ -401,6 +401,32 @@ class Brain(
         if (t.contains(Regex("open (?:the )?settings"))) {
             return openSettings(Settings.ACTION_SETTINGS)
         }
+        Regex("(?:send (?:a )?whatsapp(?: message)? to|whatsapp) (.+?)(?: saying| that | about |,|:) (.+)")
+            .find(t)?.let { return whatsappMessage(it.groupValues[1].trim(), it.groupValues[2].trim()) }
+        Regex("(?:send (?:a )?whatsapp(?: message)? to|whatsapp) (.+)").find(t)?.let {
+            return whatsappMessage(it.groupValues[1].trim(), "")
+        }
+        Regex("(?:play|search) (.+?) on youtube").find(t)?.let {
+            return searchInApp(
+                it.groupValues[1], "com.google.android.youtube",
+                "https://www.youtube.com/results?search_query="
+            )
+        }
+        Regex("(?:play|search) (.+?) on spotify").find(t)?.let {
+            return spotifySearch(it.groupValues[1])
+        }
+        Regex("(?:post|share) (.+?) on (facebook|twitter|instagram)").find(t)?.let {
+            val pkg = when (it.groupValues[2]) {
+                "facebook" -> "com.facebook.katana"
+                "twitter" -> "com.twitter.android"
+                else -> "com.instagram.android"
+            }
+            return shareTo(it.groupValues[1].trim(), pkg)
+        }
+        Regex("(?:navigate|drive|directions|take me) (?:to )?(.+)").find(t)?.let {
+            return navigateTo(it.groupValues[1].trim())
+        }
+
         Regex("\\btext (?:message to )?(.+?)(?: saying| that | about |,|:) (.+)")
             .find(t)?.let { return textMessage(it.groupValues[1].trim(), it.groupValues[2].trim()) }
 
@@ -1215,6 +1241,30 @@ class Brain(
             return endCall()
         }
         Regex("(?:^| )(?:اتصل ب|اتصل|كلم) (.+)").find(t)?.let { return startCall(it.groupValues[1].trim()) }
+        Regex("(?:ابعت|بعت) واتساب (?:لـ|ل)?(.+?) (?:يقول|ان) (.+)").find(t)?.let {
+            return whatsappMessage(it.groupValues[1].trim(), it.groupValues[2].trim())
+        }
+        Regex("(?:ابعت|بعت) واتساب (?:لـ|ل)(.+)").find(t)?.let {
+            return whatsappMessage(it.groupValues[1].trim(), "")
+        }
+        Regex("(?:شغل|دور) (.+?) (?:علي يوتيوب|على يوتيوب|في يوتيوب)").find(t)?.let {
+            return searchInApp(
+                it.groupValues[1], "com.google.android.youtube",
+                "https://www.youtube.com/results?search_query="
+            )
+        }
+        Regex("(?:شغل|دور) (.+?) (?:علي سبوتيفاي|على سبوتيفاي|في سبوتيفاي)").find(t)?.let {
+            return spotifySearch(it.groupValues[1])
+        }
+        Regex("انشر (.+?) (?:علي فيسبوك|على فيسبوك|في فيسبوك)").find(t)?.let {
+            return shareTo(it.groupValues[1].trim(), "com.facebook.katana")
+        }
+        Regex("انشر (.+?) (?:علي انستجرام|على انستجرام|في انستجرام)").find(t)?.let {
+            return shareTo(it.groupValues[1].trim(), "com.instagram.android")
+        }
+        Regex("(?:وديني|امشي|اعمل اتجاه|اتجه) (?:لـ|لى|ل|إلي)?(.+)").find(t)?.let {
+            return navigateTo(it.groupValues[1].trim())
+        }
         Regex("(?:ابعت|بعت) (?:رسالة ل)?(.+?) (?:يقول|ان) (.+)").find(t)?.let {
             return textMessage(it.groupValues[1].trim(), it.groupValues[2].trim())
         }
@@ -1375,6 +1425,88 @@ class Brain(
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
         return ""
+    }
+
+    private fun whatsappMessage(to: String, body: String): String {
+        val digits = to.replace(Regex("[^0-9+]"), "")
+        val number = if (digits.length >= 8) {
+            digits.replace("+", "")
+        } else {
+            findContactNumber(to)?.replace(Regex("[^0-9]"), "") ?: return openContacts()
+        }
+        var url = "https://wa.me/$number"
+        if (body.isNotBlank()) {
+            url += "?text=" + Uri.encode(body)
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return if (intent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(intent)
+            ""
+        } else {
+            openAppList()
+        }
+    }
+
+    private fun searchInApp(query: String, pkg: String, urlTemplate: String): String {
+        val intent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse(urlTemplate + Uri.encode(query))
+        ).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            ""
+        } catch (e: Exception) {
+            val launch = context.packageManager.getLaunchIntentForPackage(pkg)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launch)
+            }
+            ""
+        }
+    }
+
+    private fun spotifySearch(query: String): String {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(query)))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            ""
+        } catch (e: Exception) {
+            val launch = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launch)
+            }
+            ""
+        }
+    }
+
+    private fun shareTo(text: String, pkg: String): String {
+        val intent = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, text)
+            .setPackage(pkg)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            ""
+        } catch (e: Exception) {
+            openAppList()
+        }
+    }
+
+    private fun navigateTo(place: String): String {
+        val intent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("google.navigation:q=" + Uri.encode(place))
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return if (intent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(intent)
+            ""
+        } else {
+            openAppList()
+        }
     }
 
     private fun friendSay() {
