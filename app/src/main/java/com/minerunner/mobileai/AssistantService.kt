@@ -80,7 +80,8 @@ class AssistantService : Service(), RecognitionListener {
                         speaking = false
                         handler.post { resumeListening() }
                     }
-                })
+                    })
+                }
             }
         }
         brain = Brain(this, handler) { say(it) }
