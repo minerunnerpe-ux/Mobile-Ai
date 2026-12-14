@@ -53,7 +53,7 @@ class Brain(
     private val optimizer = object : Runnable {
         override fun run() {
             PhoneOptimizer.optimize(context)
-            handler.postDelayed(this, OPTIMIZE_INTERVAL_MS)
+            handler.postDelayed(this, DeviceProfile.optimizeIntervalMs(context))
         }
     }
 
@@ -62,7 +62,7 @@ class Brain(
         nm.createNotificationChannel(
             NotificationChannel(ALERTS_CHANNEL, "Timers and reminders", NotificationManager.IMPORTANCE_DEFAULT)
         )
-        handler.postDelayed(optimizer, OPTIMIZE_INTERVAL_MS)
+        handler.postDelayed(optimizer, DeviceProfile.optimizeIntervalMs(context))
         loadContactsAsync()
         loadAppsAsync()
     }
@@ -1387,7 +1387,6 @@ class Brain(
 
     companion object {
         private const val ALERTS_CHANNEL = "alerts"
-        private const val OPTIMIZE_INTERVAL_MS = 30 * 60_000L
         private const val CACHE_TTL_MS = 10 * 60_000L
 
         private val jokes = listOf(

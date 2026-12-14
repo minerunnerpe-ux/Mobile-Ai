@@ -98,6 +98,7 @@ class AssistantService : Service(), RecognitionListener {
             NotificationChannel(CHANNEL_ALERTS, "Timers and reminders", NotificationManager.IMPORTANCE_DEFAULT)
         )
         startAsForeground("Starting...")
+        log("Device profile: " + DeviceProfile.describe(this))
         initTts()
         brain = Brain(this, handler) { say(it) }
         brain?.onLanguageSwitch = { switchLanguage(it) }
@@ -105,7 +106,7 @@ class AssistantService : Service(), RecognitionListener {
         loadActiveModel()
         registerCallWatcher()
         handler.postDelayed(idleCheck, 1000)
-        handler.postDelayed(healthCheck, HEALTH_INTERVAL_MS)
+        handler.postDelayed(healthCheck, DeviceProfile.healthIntervalMs(this))
     }
 
     private fun initTts() {
@@ -222,7 +223,7 @@ class AssistantService : Service(), RecognitionListener {
             } catch (e: Exception) {
                 Log.w(TAG, "Health check failed", e)
             }
-            handler.postDelayed(this, HEALTH_INTERVAL_MS)
+            handler.postDelayed(this, DeviceProfile.healthIntervalMs(this))
         }
     }
 
@@ -230,14 +231,16 @@ class AssistantService : Service(), RecognitionListener {
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         val info = ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
-        if (info.availMem < 150 * 1024 * 1024L) {
+        val critical = DeviceProfile.criticalMb(this) * 1024L * 1024L
+        val pressure = DeviceProfile.pressureMb(this) * 1024L * 1024L
+        if (info.availMem < critical) {
             PhoneOptimizer.optimize(this)
             if (!warnedMemory) {
                 warnedMemory = true
                 val ar = prefsLang() == "ar"
                 say(if (ar) "الذاكرة مكتومة، بنفضّل الموبايل حالا." else "Memory is tight — I'm cleaning up right now.")
             }
-        } else if (info.availMem < 300 * 1024 * 1024L) {
+        } else if (info.availMem < pressure) {
             PhoneOptimizer.optimize(this)
         } else {
             warnedMemory = false
@@ -736,7 +739,6 @@ class AssistantService : Service(), RecognitionListener {
         private const val ACTIVE_TIMEOUT_MS = 10_000L
         private const val WAKE_COOLDOWN_MS = 2_000L
         private const val DUPLICATE_WINDOW_MS = 3_000L
-    private const val HEALTH_INTERVAL_MS = 120_000L
     private const val CHAT_TIMEOUT_MS = 90_000L
 
         @Volatile
