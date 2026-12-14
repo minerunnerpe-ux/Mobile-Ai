@@ -288,7 +288,7 @@ class Brain(
             return showPanel(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIFI_SETTINGS)
         }
         if (t.contains(Regex("\\b(turn on|turn off|open) (the )?bluetooth\\b"))) {
-            return showPanel(Settings.Panel.ACTION_BLUETOOTH, Settings.ACTION_BLUETOOTH_SETTINGS)
+            return openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
         }
         if (t.contains("battery settings") || t.contains("battery saver")) {
             return openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS)
@@ -1021,7 +1021,7 @@ class Brain(
             return showPanel(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIFI_SETTINGS)
         }
         if (t.contains("بلوتوث")) {
-            return showPanel(Settings.Panel.ACTION_BLUETOOTH, Settings.ACTION_BLUETOOTH_SETTINGS)
+            return openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
         }
         if (t.contains(Regex("وضع التوفير|توفير الطاقه|توفير الطاقة"))) {
             return openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS)
