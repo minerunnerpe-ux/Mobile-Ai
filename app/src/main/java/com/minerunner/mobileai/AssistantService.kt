@@ -223,7 +223,7 @@ class AssistantService : Service(), RecognitionListener {
             } catch (e: Exception) {
                 Log.w(TAG, "Health check failed", e)
             }
-            handler.postDelayed(this, DeviceProfile.healthIntervalMs(this))
+            handler.postDelayed(this, DeviceProfile.healthIntervalMs(this@AssistantService))
         }
     }
 
