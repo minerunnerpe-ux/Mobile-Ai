@@ -75,7 +75,7 @@ val downloadVoskModel by tasks.registering {
     }
 }
 
-val arabicModelUrl = "https://github.com/slaviboy/VideoSubtitles-speech-models/releases/download/vosk-ar-v1/vosk-model-small-ar-0.3.zip"
+val arabicModelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-ar-0.3.zip"
 val arabicModelAssetDir = file("src/main/assets/model-small-ar-0.3")
 
 val downloadVoskArabicModel by tasks.registering {
