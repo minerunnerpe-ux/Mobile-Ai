@@ -38,6 +38,7 @@ class Brain(
     private var torchOn = false
     private var cameraId: String? = null
     private val timers = mutableMapOf<String, Runnable>()
+    private val scheduled = mutableListOf<Runnable>()
 
     init {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -80,10 +81,11 @@ class Brain(
             return "You're welcome."
         }
         if (t.contains(Regex("what can you do|^help\\b"))) {
-            return "I can tell time and date, call people, set timers and reminders, " +
-                "remember facts, take notes, open apps, use the flashlight, " +
-                "report the battery, do math, flip coins, roll dice, " +
-                "tell jokes and share fun facts."
+            return "I can tell time and date, call and text people, set alarms, timers " +
+                "and reminders, remember facts, take notes, convert units, control " +
+                "the volume, open apps, use the flashlight, take photos, play music, " +
+                "report the battery, do math, search the web for questions, tell " +
+                "jokes and share fun facts."
         }
         if (t.contains("flip a coin")) {
             return if (Random.nextBoolean()) "Heads." else "Tails."
@@ -128,25 +130,38 @@ class Brain(
                 val total = it.groupValues[2].toDouble()
                 return "That's ${format(pct * total / 100.0)}."
             }
-        if (t.contains(Regex("what.*time|time is it"))) {
+        if (t.contains(Regex("what.*time|time is it|how late|time check|give me the time|the clock"))) {
             return "It's ${SimpleDateFormat("h:mm a", Locale.US).format(Date())}."
         }
-        if (t.contains(Regex("what.*date|today.s date|what day"))) {
+        if (t.contains(Regex("what.*date|today.s date|what day|which day|date today"))) {
             return "Today is ${SimpleDateFormat("EEEE, MMMM d", Locale.US).format(Date())}."
         }
-        if (t.contains("battery")) {
+        if (t.contains(Regex("battery|how much charge|charge left|battery level"))) {
             return battery()
         }
 
         Regex("set (a )?timer for (\\d+) (second|minute|hour)s?( (and|\\+) (\\d+) (second|minute|hour)s?)?")
             .find(t)?.let { return setTimer(it) }
 
-        if (t.startsWith("cancel") && t.contains("timer")) {
-            return cancelTimers()
+        Regex("(?:wake me up|set (?:an )?alarm)(?: at| for| by) (\\d{1,2})(?::(\\d{2}))? ?(am|pm)?")
+            .find(t)?.let { return scheduleAlarm(it) }
+
+        Regex("remind me (?:tomorrow )?(?:to |about |that )?(.+?) (?:at|by) (\\d{1,2})(?::(\\d{2}))? ?(am|pm)?")
+            .find(t)?.let { return scheduleReminderAt(it) }
+
+        if (t.startsWith("cancel")) {
+            cancelScheduled()
+            return ""
         }
 
         Regex("remind me (?:to |about |that )?(.+?) (?:in|after) (\\d+) (second|minute|hour)s?")
             .find(t)?.let { return scheduleReminder(it) }
+
+        Regex("remind me tomorrow (?:to |about |that )?(.+)")
+            .find(t)?.let {
+                scheduled.add(scheduleIn(24 * 3600_000L, "Reminder", it.groupValues[1].trim(), "Reminder: ${it.groupValues[1].trim()}"))
+                return ""
+            }
 
         Regex("remind me (?:to |about |that )?(.+)")
             .find(t)?.let { return notifyNow("Reminder", it.groupValues[1]) }
@@ -162,8 +177,12 @@ class Brain(
                 memory.recall(it.groupValues[1])?.let { v -> return "$v." }
             }
 
-        Regex("(?:turn |make it )?(?:the )?volume (up|down)")
-            .find(t)?.let { return adjustVolume(it.groupValues[1]) }
+        if (t.contains(Regex("\\b(louder|turn it up|raise (?:the )?volume|volume up)\\b"))) {
+            return adjustVolume("up")
+        }
+        if (t.contains(Regex("\\b(quieter|softer|turn it down|lower (?:the )?volume|volume down)\\b"))) {
+            return adjustVolume("down")
+        }
         if (t.contains(Regex("\\bmute\\b"))) {
             return adjustVolume("mute")
         }
@@ -185,7 +204,10 @@ class Brain(
         Regex("\\btext (?:message to )?(.+?)(?: saying| that | about |,|:) (.+)")
             .find(t)?.let { return textMessage(it.groupValues[1].trim(), it.groupValues[2].trim()) }
 
-        Regex("open (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
+        Regex("(?:search(?: for| the web for)?|google|look up) (.+)")
+            .find(t)?.let { openWebSearch(it.groupValues[1].trim()); return "" }
+
+        Regex("(?:open|launch|start) (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
 
         if (t.contains(Regex("\\b(hang up|end (the )?call)\\b"))) {
             return endCall()
@@ -199,15 +221,22 @@ class Brain(
             return toggleTorch(null)
         }
 
+        tryConvert(t)?.let { return it }
         tryMath(t)?.let { return it }
 
-        return fallbacks[Random.nextInt(fallbacks.size)]
+        if (Regex("^(who|what|when|where|why|which|how|is|are|was|were|do|does|did|can|could|should|tell me about|find)\\b")
+                .containsMatchIn(t)
+        ) {
+            openWebSearch(raw.trim())
+            return ""
+        }
+        return clarifications[Random.nextInt(clarifications.size)]
     }
 
-    private val fallbacks = listOf(
-        "Sorry, I can't do that yet.",
-        "I don't know how to do that one.",
-        "That's still beyond me for now."
+    private val clarifications = listOf(
+        "Do you want a timer, a reminder, a note, or should I open something?",
+        "I can set that up as a timer, a reminder, or a note — which one?",
+        "Give me a bit more: should I remind you, note it, or open something?"
     )
 
     private fun adjustVolume(direction: String): String {
@@ -231,7 +260,7 @@ class Brain(
             context.startActivity(intent)
             ""
         } else {
-            "I couldn't find a $label app on this phone."
+            openAppList()
         }
     }
 
@@ -241,7 +270,7 @@ class Brain(
             context.startActivity(intent)
             ""
         } else {
-            "I couldn't find a $label app on this phone."
+            openAppList()
         }
     }
 
@@ -257,7 +286,7 @@ class Brain(
         val number = if (digits.length >= 3 && digits == to.replace(" ", "")) {
             digits
         } else {
-            findContactNumber(to) ?: return "I couldn't find $to in your contacts."
+            findContactNumber(to) ?: return openContacts()
         }
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -328,7 +357,7 @@ class Brain(
             it.loadLabel(pm).toString().lowercase(Locale.US).contains(wanted)
         }
         if (match == null) {
-            return "I couldn't find an app called $wanted."
+            return openAppList()
         }
         val launch = pm.getLaunchIntentForPackage(match.activityInfo.packageName)
         return if (launch != null) {
@@ -345,8 +374,7 @@ class Brain(
         if (digits.length >= 3 && digits.filter { it.isDigit() || it == '+' } == digits) {
             return placeCall(digits, digits)
         }
-        val number = findContactNumber(target)
-            ?: return "I couldn't find $target in your contacts."
+        val number = findContactNumber(target) ?: return openContacts()
         return placeCall(number, target)
     }
 
@@ -491,6 +519,137 @@ class Brain(
         if (sec > 0) parts.add("$sec second${if (sec > 1) "s" else ""}")
         return if (parts.isEmpty()) "0 seconds" else parts.joinToString(" and ")
     }
+
+    private fun openContacts(): String {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return ""
+    }
+
+    private fun openAppList(): String {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return ""
+    }
+
+    private fun openWebSearch(query: String) {
+        val url = "https://www.google.com/search?q=" + Uri.encode(query)
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    private fun parseClock(hour: String, minute: String?, meridiem: String?): Pair<Int, Int> {
+        var h = hour.toInt()
+        val m = minute?.toIntOrNull() ?: 0
+        when {
+            meridiem?.startsWith("p") == true && h < 12 -> h += 12
+            meridiem?.startsWith("a") == true && h == 12 -> h = 0
+        }
+        return Pair(h, m)
+    }
+
+    private fun scheduleAlarm(m: MatchResult): String {
+        val (hour, minute) = parseClock(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+        return scheduleAtNext(hour, minute, "Alarm", "Wake up!", "Wake up!")
+    }
+
+    private fun scheduleReminderAt(m: MatchResult): String {
+        val what = m.groupValues[1].trim()
+        val (hour, minute) = parseClock(m.groupValues[2], m.groupValues[3], m.groupValues[4])
+        return scheduleAtNext(hour, minute, "Reminder", what, "Reminder: $what")
+    }
+
+    private fun scheduleAtNext(
+        hour: Int, minute: Int, title: String, message: String, spoken: String
+    ): String {
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, hour)
+        cal.set(Calendar.MINUTE, minute)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        if (cal.timeInMillis <= System.currentTimeMillis()) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        scheduled.add(scheduleIn(cal.timeInMillis - System.currentTimeMillis(), title, message, spoken))
+        return ""
+    }
+
+    private fun scheduleIn(delayMs: Long, title: String, message: String, spoken: String): Runnable {
+        val task = Runnable {
+            notifyNow(title, message)
+            say(spoken)
+        }
+        handler.postDelayed(task, delayMs)
+        return task
+    }
+
+    private fun cancelScheduled() {
+        timers.values.forEach { handler.removeCallbacks(it) }
+        timers.clear()
+        scheduled.forEach { handler.removeCallbacks(it) }
+        scheduled.clear()
+    }
+
+    private fun tryConvert(t: String): String? {
+        val temp = Regex(
+            "(-?[0-9]+(?:\\.[0-9]+)?) ?(?:degrees? )?(celsius|fahrenheit|c|f) (?:to|in|into) (celsius|fahrenheit|c|f)\\b"
+        ).find(t)
+        if (temp != null) {
+            val value = temp.groupValues[1].toDouble()
+            val from = temp.groupValues[2].lowercase(Locale.US)
+            val to = temp.groupValues[3].lowercase(Locale.US)
+            val celsius = if (from.startsWith("f")) (value - 32) * 5 / 9 else value
+            val result = if (to.startsWith("f")) celsius * 9 / 5 + 32 else celsius
+            val name = if (to.startsWith("f")) "Fahrenheit" else "Celsius"
+            return "That's ${format(result)} degrees $name."
+        }
+        val u = Regex("([0-9]+(?:\\.[0-9]+)?) ?([a-z/]+) (?:to|in|into) ([a-z/]+)\\b").find(t)
+            ?: return null
+        val value = u.groupValues[1].toDouble()
+        val from = u.groupValues[2].lowercase(Locale.US)
+        val to = u.groupValues[3].lowercase(Locale.US)
+        val result: Double? = when {
+            lengths.containsKey(from) && lengths.containsKey(to) ->
+                value * lengths[from]!! / lengths[to]!!
+            weights.containsKey(from) && weights.containsKey(to) ->
+                value * weights[from]!! / weights[to]!!
+            speeds.containsKey(from) && speeds.containsKey(to) ->
+                value * speeds[from]!! / speeds[to]!!
+            else -> null
+        }
+        return result?.let { "That's ${format(it)} $to." }
+    }
+
+    private val lengths = mapOf(
+        "mm" to 0.001, "millimeter" to 0.001, "millimeters" to 0.001,
+        "cm" to 0.01, "centimeter" to 0.01, "centimeters" to 0.01,
+        "m" to 1.0, "meter" to 1.0, "meters" to 1.0,
+        "km" to 1000.0, "kilometer" to 1000.0, "kilometers" to 1000.0,
+        "ft" to 0.3048, "foot" to 0.3048, "feet" to 0.3048,
+        "in" to 0.0254, "inch" to 0.0254, "inches" to 0.0254,
+        "yd" to 0.9144, "yard" to 0.9144, "yards" to 0.9144,
+        "mile" to 1609.344, "miles" to 1609.344
+    )
+
+    private val weights = mapOf(
+        "g" to 0.001, "gram" to 0.001, "grams" to 0.001,
+        "kg" to 1.0, "kilo" to 1.0, "kilos" to 1.0,
+        "kilogram" to 1.0, "kilograms" to 1.0,
+        "lb" to 0.453592, "lbs" to 0.453592,
+        "pound" to 0.453592, "pounds" to 0.453592,
+        "oz" to 0.0283495, "ounce" to 0.0283495, "ounces" to 0.0283495,
+        "ton" to 1000.0, "tons" to 1000.0
+    )
+
+    private val speeds = mapOf(
+        "kmh" to 1.0, "kph" to 1.0, "mph" to 1.609344, "knots" to 1.852
+    )
 
     companion object {
         private const val ALERTS_CHANNEL = "alerts"
