@@ -18,6 +18,7 @@ import android.os.Handler
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.telecom.TelecomManager
+import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import android.util.Log
 import java.text.SimpleDateFormat
@@ -39,17 +40,54 @@ class Brain(
     private var cameraId: String? = null
     private val timers = mutableMapOf<String, Runnable>()
     private val scheduled = mutableListOf<Runnable>()
+    private val skills = SkillStore(context)
+    private var pendingLearn: String? = null
+    private val optimizer = object : Runnable {
+        override fun run() {
+            PhoneOptimizer.optimize(context)
+            handler.postDelayed(this, OPTIMIZE_INTERVAL_MS)
+        }
+    }
 
     init {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
             NotificationChannel(ALERTS_CHANNEL, "Timers and reminders", NotificationManager.IMPORTANCE_DEFAULT)
         )
+        handler.postDelayed(optimizer, OPTIMIZE_INTERVAL_MS)
     }
 
     fun handle(raw: String): String {
         val t = raw.trim().lowercase(Locale.US)
         if (t.isBlank()) return ""
+
+        val unknown = pendingLearn
+        if (unknown != null && t != unknown && isActionCommand(t)) {
+            pendingLearn = null
+            skills.put(unknown, t)
+        }
+
+        Regex("learn (?:that )?(.+?) (?:means|does|should) (.+)")
+            .find(t)?.let {
+                pendingLearn = null
+                skills.put(it.groupValues[1], it.groupValues[2])
+                return handle(it.groupValues[2])
+            }
+
+        Regex("forget (?:the skill |that |about )?(.+)")
+            .find(t)?.let {
+                val what = it.groupValues[1].trim()
+                skills.remove(what)
+                memory.forget(what)
+                if (what.contains("note")) notes.clear()
+                return ""
+            }
+
+        if (t.contains(Regex("how many (custom )?skills|your skills|what skills"))) {
+            return "I know ${skills.count()} custom skills you taught me."
+        }
+
+        skills.recall(t)?.let { return handle(it) }
 
         if (t.contains(Regex("\\b(hello|hi there|hi |hey |good morning|good afternoon|good evening)"))) {
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -84,8 +122,9 @@ class Brain(
             return "I can tell time and date, call and text people, set alarms, timers " +
                 "and reminders, remember facts, take notes, convert units, control " +
                 "the volume, open apps, use the flashlight, take photos, play music, " +
-                "report the battery, do math, search the web for questions, tell " +
-                "jokes and share fun facts."
+                "report the battery, do math, answer questions, tell jokes, share fun " +
+                "facts, and learn new tricks. Teach me by saying: learn that pizza time " +
+                "means set a timer for 30 minutes."
         }
         if (t.contains("flip a coin")) {
             return if (Random.nextBoolean()) "Heads." else "Tails."
@@ -205,7 +244,7 @@ class Brain(
             .find(t)?.let { return textMessage(it.groupValues[1].trim(), it.groupValues[2].trim()) }
 
         Regex("(?:search(?: for| the web for)?|google|look up) (.+)")
-            .find(t)?.let { openWebSearch(it.groupValues[1].trim()); return "" }
+            .find(t)?.let { backgroundSearch(it.groupValues[1].trim()); return "" }
 
         Regex("(?:open|launch|start) (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
 
@@ -227,9 +266,10 @@ class Brain(
         if (Regex("^(who|what|when|where|why|which|how|is|are|was|were|do|does|did|can|could|should|tell me about|find)\\b")
                 .containsMatchIn(t)
         ) {
-            openWebSearch(raw.trim())
+            backgroundSearch(raw.trim())
             return ""
         }
+        pendingLearn = t
         return clarifications[Random.nextInt(clarifications.size)]
     }
 
@@ -243,11 +283,11 @@ class Brain(
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         when (direction) {
             "up" -> audio.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
             "down" -> audio.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0)
             else -> audio.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
         }
         return ""
     }
@@ -288,6 +328,21 @@ class Brain(
         } else {
             findContactNumber(to) ?: return openContacts()
         }
+        val granted = context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            return try {
+                SmsManager.getDefault().sendTextMessage(number, null, body, null, null)
+                ""
+            } catch (e: Exception) {
+                Log.w("Brain", "sms failed", e)
+                openSmsApp(number, body)
+            }
+        }
+        return openSmsApp(number, body)
+    }
+
+    private fun openSmsApp(number: String, body: String): String {
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         intent.putExtra("sms_body", body)
@@ -401,7 +456,10 @@ class Brain(
         ) {
             return null
         }
-        val wanted = name.lowercase(Locale.US).trim()
+        val wanted = normalizeName(name)
+        if (wanted.isBlank()) return null
+        val wantedTokens = wanted.split(" ").filter { it.isNotBlank() }
+        val contacts = mutableListOf<Pair<String, String>>()
         val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
         context.contentResolver.query(
             uri,
@@ -413,18 +471,51 @@ class Brain(
         )?.use { cursor ->
             val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
             val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-            var fallback: String? = null
             while (cursor.moveToNext()) {
-                val displayName = cursor.getString(nameIdx) ?: continue
-                val dn = displayName.lowercase(Locale.US)
-                if (dn == wanted) return cursor.getString(numIdx)
-                if (fallback == null && (dn.contains(wanted) || wanted.contains(dn))) {
-                    fallback = cursor.getString(numIdx)
+                val number = cursor.getString(numIdx) ?: continue
+                val display = cursor.getString(nameIdx) ?: continue
+                val key = normalizeName(display)
+                if (key.isNotBlank()) contacts.add(Pair(key, number))
+            }
+        }
+        if (contacts.isEmpty()) return null
+
+        contacts.firstOrNull { it.first == wanted }?.let { return it.second }
+
+        var bestScore = Int.MAX_VALUE
+        var bestNumber: String? = null
+        fun consider(score: Int, number: String) {
+            if (score < bestScore) {
+                bestScore = score
+                bestNumber = number
+            }
+        }
+        for (c in contacts) {
+            val key = c.first
+            val tokens = key.split(" ")
+            if (tokens.any { wantedTokens.contains(it) }) consider(1, c.second)
+            if (key.startsWith(wanted) || wanted.startsWith(key)) consider(1, c.second)
+            if (key.contains(wanted) || wanted.contains(key)) consider(2, c.second)
+            val nameDistance = Text.levenshtein(wanted, key)
+            val allowed = maxOf(2, minOf(wanted.length, key.length) / 3)
+            if (nameDistance <= allowed) consider(3 + nameDistance, c.second)
+            for (token in tokens) {
+                for (w in wantedTokens) {
+                    val d = Text.levenshtein(w, token)
+                    val tokenAllowed = if (w.length <= 3) 1 else 2
+                    if (d <= tokenAllowed) consider(2 + d, c.second)
+                    if (Text.soundex(w) == Text.soundex(token)) consider(3, c.second)
                 }
             }
-            return fallback
         }
-        return null
+        return bestNumber
+    }
+
+    private fun normalizeName(s: String): String {
+        return s.lowercase(Locale.US)
+            .replace(Regex("[^a-z ]"), " ")
+            .replace(Regex(" +"), " ")
+            .trim()
     }
 
     private fun endCall(): String {
@@ -651,8 +742,30 @@ class Brain(
         "kmh" to 1.0, "kph" to 1.0, "mph" to 1.609344, "knots" to 1.852
     )
 
+    private fun isActionCommand(t: String): Boolean {
+        return Regex(
+            "^(open|launch|start|call|dial|text|set|wake me|remind|take a note|note that|" +
+                "write down|play|turn|search|google|look up|learn|remember|toggle|switch|" +
+                "read|delete|clear|flashlight|torch|cancel|louder|quieter|mute|take a photo)\\b"
+        ).containsMatchIn(t)
+    }
+
+    private fun backgroundSearch(query: String) {
+        Thread {
+            val answer = try {
+                WebAnswer.fetch(query)
+            } catch (e: Exception) {
+                null
+            }
+            handler.post {
+                say(answer ?: "I looked everywhere but couldn't find an answer for that.")
+            }
+        }.start()
+    }
+
     companion object {
         private const val ALERTS_CHANNEL = "alerts"
+        private const val OPTIMIZE_INTERVAL_MS = 30 * 60_000L
 
         private val jokes = listOf(
             "Why don't scientists trust atoms? Because they make up everything!",

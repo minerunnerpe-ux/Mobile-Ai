@@ -35,6 +35,17 @@ class MemoryStore(context: Context) {
         }
         return null
     }
+
+    fun forget(query: String): Boolean {
+        val obj = load()
+        val q = query.trim().lowercase()
+        val keys = ArrayList<String>()
+        obj.keys().forEachRemaining(keys::add)
+        val hit = keys.firstOrNull { q.contains(it) || it.contains(q) } ?: return false
+        obj.remove(hit)
+        file.writeText(obj.toString(2))
+        return true
+    }
 }
 
 class NotesStore(context: Context) {
