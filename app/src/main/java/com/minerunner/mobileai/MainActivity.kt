@@ -18,6 +18,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import android.content.ClipData
+import android.content.ClipboardManager
+import java.io.File
 import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
@@ -28,6 +31,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nameInput: EditText
     private lateinit var saveName: Button
     private lateinit var help: Button
+    private lateinit var errorLog: Button
     private var running = false
 
     private val logReceiver = object : BroadcastReceiver() {
@@ -49,6 +53,8 @@ class MainActivity : AppCompatActivity() {
         }
         help = findViewById(R.id.help)
         help.setOnClickListener { showHelp() }
+        errorLog = findViewById(R.id.errorLog)
+        errorLog.setOnClickListener { showErrorLog() }
         nameInput = findViewById(R.id.nameInput)
         saveName = findViewById(R.id.saveName)
         nameInput.setText(prefs().getString(MainActivity.KEY_NAME, ""))
@@ -78,6 +84,39 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         unregisterReceiver(logReceiver)
+    }
+
+    private fun showErrorLog() {
+        val parts = mutableListOf<String>()
+        listOf(
+            File(filesDir, "crash.log"),
+            getExternalFilesDir(null)?.let { File(it, "crash.log") },
+            getExternalFilesDir(null)?.let { File(it, "activity.log") }
+        ).filterNotNull().forEach { f ->
+            try {
+                if (f.exists() && f.length() > 0) {
+                    parts.add("===== " + f.name + " =====\n" + f.readText())
+                }
+            } catch (e: Exception) {
+            }
+        }
+        val text = if (parts.isEmpty()) {
+            "No errors recorded — لا أخطاء مسجلة."
+        } else {
+            parts.joinToString("\n\n")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Error log — سجل الأخطاء")
+            .setMessage(text)
+            .setPositiveButton("Copy — انسخ") { _, _ ->
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Mobile AI log", text))
+                } catch (e: Exception) {
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun showHelp() {

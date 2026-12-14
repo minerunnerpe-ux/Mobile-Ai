@@ -27,7 +27,10 @@ import org.vosk.Recognizer
 import org.vosk.android.RecognitionListener
 import org.vosk.android.SpeechService
 import org.vosk.android.StorageService
+import java.io.File
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import androidx.core.content.ContextCompat
 import android.telephony.PhoneStateListener
@@ -62,6 +65,8 @@ class AssistantService : Service(), RecognitionListener {
     private var warnedStorage = false
     private var warnedBatteryAt = -1
     private var warnedMemory = false
+    @Volatile private var restartingRecognizer = false
+    private var recognizerRetries = 0
     private lateinit var notifications: NotificationManager
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -425,13 +430,63 @@ class AssistantService : Service(), RecognitionListener {
     }
 
     private fun restartRecognizer() {
+        if (restartingRecognizer) return
+        val m = model ?: return
+        restartingRecognizer = true
         speech?.stop()
         speech?.shutdown()
+        speech = null
         recognizer?.close()
-        val m = model ?: return
-        recognizer = Recognizer(m, SAMPLE_RATE)
-        speech = SpeechService(recognizer!!, SAMPLE_RATE)
-        speech?.startListening(this)
+        recognizer = null
+        Thread {
+            var rec: Recognizer? = null
+            var svc: SpeechService? = null
+            var failure: Exception? = null
+            try {
+                rec = Recognizer(m, SAMPLE_RATE)
+                svc = SpeechService(rec, SAMPLE_RATE)
+            } catch (e: Exception) {
+                failure = e
+                try {
+                    rec?.close()
+                } catch (e2: Exception) {
+                }
+            }
+            handler.post {
+                restartingRecognizer = false
+                if (failure != null) {
+                    Log.w(TAG, "Recognizer init failed, retrying", failure)
+                    recognizerRetries++
+                    val delay = if (recognizerRetries <= 5) {
+                        recognizerRetries * 2000L
+                    } else {
+                        updateNotification("Voice engine busy — retrying soon")
+                        30_000L
+                    }
+                    if (recognizerRetries > 5) recognizerRetries = 0
+                    handler.postDelayed({ if (mode != Mode.LOADING) restartRecognizer() }, delay)
+                    return@post
+                }
+                if (mode == Mode.LOADING) {
+                    try {
+                        rec?.close()
+                        svc?.stop()
+                        svc?.shutdown()
+                    } catch (e: Exception) {
+                    }
+                    return@post
+                }
+                recognizer = rec
+                speech = svc
+                recognizerRetries = 0
+                try {
+                    svc?.startListening(this@AssistantService)
+                } catch (e: Exception) {
+                    Log.w(TAG, "startListening failed, retrying", e)
+                    handler.postDelayed({ restartRecognizer() }, 2000L)
+                }
+            }
+        }.start()
     }
 
     private fun resumeListening() {
@@ -560,6 +615,19 @@ class AssistantService : Service(), RecognitionListener {
                 .setPackage(packageName)
                 .putExtra(MainActivity.EXTRA_LOG, line)
         )
+        Thread {
+            try {
+                val dir = getExternalFilesDir(null) ?: return@Thread
+                val f = File(dir, "activity.log")
+                val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
+                f.appendText(stamp + " " + line + "\n")
+                if (f.length() > 200_000L) {
+                    val text = f.readText()
+                    f.writeText(text.substring(text.length - 100_000L))
+                }
+            } catch (e: Exception) {
+            }
+        }.start()
     }
 
     private fun startAsForeground(text: String) {
