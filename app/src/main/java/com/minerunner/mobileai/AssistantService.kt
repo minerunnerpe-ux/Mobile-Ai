@@ -300,7 +300,7 @@ class AssistantService : Service(), RecognitionListener {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         try {
-            val tm = getSystemService(Context.TELECOM_SERVICE) as TelephonyManager
+            val tm = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
             if (Build.VERSION.SDK_INT >= 31) {
                 callCallback?.let { tm.unregisterTelephonyCallback(it) }
             } else {
@@ -685,7 +685,7 @@ class AssistantService : Service(), RecognitionListener {
         ) {
             return
         }
-        val tm = getSystemService(Context.TELECOM_SERVICE) as TelephonyManager
+        val tm = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
         try {
             if (Build.VERSION.SDK_INT >= 31) {
                 val callback = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
