@@ -19,4 +19,6 @@
     <string name="name_save">Save</string>
     <string name="name_saved">Name saved: %1$s</string>
     <string name="default_name">Mobile AI</string>
+    <string name="share_app">Send to a friend — ابعتها لصاحبك</string>
+    <string name="share_failed">Couldn't prepare the app file — جرّب تاني</string>
 </resources>

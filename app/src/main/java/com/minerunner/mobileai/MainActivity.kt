@@ -18,6 +18,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import android.content.ClipData
 import android.content.ClipboardManager
 import java.io.File
@@ -32,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var saveName: Button
     private lateinit var help: Button
     private lateinit var errorLog: Button
+    private lateinit var shareApp: Button
     private var running = false
 
     private val logReceiver = object : BroadcastReceiver() {
@@ -55,6 +57,8 @@ class MainActivity : AppCompatActivity() {
         help.setOnClickListener { showHelp() }
         errorLog = findViewById(R.id.errorLog)
         errorLog.setOnClickListener { showErrorLog() }
+        shareApp = findViewById(R.id.shareApp)
+        shareApp.setOnClickListener { sendAppToFriend() }
         nameInput = findViewById(R.id.nameInput)
         saveName = findViewById(R.id.saveName)
         nameInput.setText(prefs().getString(MainActivity.KEY_NAME, ""))
@@ -84,6 +88,43 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         unregisterReceiver(logReceiver)
+    }
+
+    private fun sendAppToFriend() {
+        shareApp.isEnabled = false
+        shareApp.text = "Preparing… جاري التحضير"
+        Thread {
+            var ok = false
+            try {
+                val srcPath = applicationInfo.sourceDir
+                if (srcPath != null) {
+                    val dir = File(cacheDir, "apks")
+                    dir.mkdirs()
+                    File(dir, "MobileAI.apk").delete()
+                    File(srcPath).copyTo(File(dir, "MobileAI.apk"), overwrite = true)
+                    val uri = FileProvider.getUriForFile(
+                        this, packageName + ".fileprovider", File(dir, "MobileAI.apk")
+                    )
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/vnd.android.package-archive"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runOnUiThread {
+                        startActivity(Intent.createChooser(intent, "Send Mobile AI"))
+                    }
+                    ok = true
+                }
+            } catch (e: Exception) {
+            }
+            runOnUiThread {
+                shareApp.isEnabled = true
+                shareApp.text = getString(R.string.share_app)
+                if (!ok) {
+                    status.text = getString(R.string.share_failed)
+                }
+            }
+        }.start()
     }
 
     private fun showErrorLog() {

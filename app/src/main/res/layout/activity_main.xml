@@ -55,6 +55,15 @@
         android:textColor="#222222" />
 
     <Button
+        android:id="@+id/shareApp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:backgroundTint="@color/brand_primary"
+        android:text="Send to a friend — ابعتها لصاحبك"
+        android:textColor="#FFFFFF" />
+
+    <Button
         android:id="@+id/errorLog"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
