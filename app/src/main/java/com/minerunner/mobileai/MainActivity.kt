@@ -93,6 +93,7 @@ class MainActivity : AppCompatActivity() {
             COMMANDS (English):
             - What time is it? / What's the date?
             - Call mama / Text mama saying I am coming
+            - When the phone rings he tells you — say: answer the call, or: decline it / hang up
             - Set a timer for 5 minutes / Wake me up at 7 am / Remind me to eat at 2 pm
             - Open WhatsApp / Play music / Pause music / Next song / Previous song
             - Turn on wifi / Turn on bluetooth / Open battery settings / Display settings / Storage settings / Date and time settings
@@ -107,6 +108,7 @@ class MainActivity : AppCompatActivity() {
             الأوامر (عربي):
             - الساعة كام؟ / النهارده كام؟
             - كلم ماما / ابعت ماما يقول اني جاي
+            - لما ييجي اتصال هيقولك — قول: رد على الاتصال، أو: ارفضه
             - حط تايمر 5 دقايق / صحيني الساعة 7 / فكرني بدوا الدوا الساعة 9
             - افتح واتساب / شغل موسيقي / اقفل الأغنية / اللي بعدها / اللي قبلها
             - شغل الواي فاي / افتح البلوتوث / اعدادات الشاشه / اعدادات التخزين / اعدادات التاريخ
@@ -134,7 +136,9 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.CALL_PHONE,
             Manifest.permission.READ_CONTACTS,
-            Manifest.permission.SEND_SMS
+            Manifest.permission.SEND_SMS,
+            Manifest.permission.ANSWER_PHONE_CALLS,
+            Manifest.permission.READ_PHONE_STATE
         )
         if (Build.VERSION.SDK_INT >= 33) {
             wanted.add(Manifest.permission.POST_NOTIFICATIONS)

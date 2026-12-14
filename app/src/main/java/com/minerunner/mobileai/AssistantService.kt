@@ -29,6 +29,10 @@ import org.vosk.android.SpeechService
 import org.vosk.android.StorageService
 import java.io.IOException
 import java.util.Locale
+import androidx.core.content.ContextCompat
+import android.telephony.PhoneStateListener
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyManager
 
 class AssistantService : Service(), RecognitionListener {
 
@@ -47,6 +51,10 @@ class AssistantService : Service(), RecognitionListener {
     private var lastWakeTrigger = 0L
     private var lastHandled = ""
     private var lastHandledAt = 0L
+    private var callWatcherRegistered = false
+    private var announcedRinging = false
+    private var callCallback: TelephonyCallback? = null
+    private var callListener: PhoneStateListener? = null
     private var foregroundStarted = false
     private var fgRetries = 0
     private var ttsLang = ""
@@ -89,6 +97,7 @@ class AssistantService : Service(), RecognitionListener {
         brain?.onLanguageSwitch = { switchLanguage(it) }
         scheduleWatchdog()
         loadActiveModel()
+        registerCallWatcher()
         handler.postDelayed(idleCheck, 1000)
         handler.postDelayed(healthCheck, HEALTH_INTERVAL_MS)
     }
@@ -200,6 +209,7 @@ class AssistantService : Service(), RecognitionListener {
             try {
                 if (mode != Mode.LOADING && speech == null) restartRecognizer()
                 if (tts == null) initTts()
+                registerCallWatcher()
                 checkMemory()
                 checkStorage()
                 checkBattery()
@@ -281,6 +291,18 @@ class AssistantService : Service(), RecognitionListener {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        try {
+            val tm = getSystemService(Context.TELECOM_SERVICE) as TelephonyManager
+            if (Build.VERSION.SDK_INT >= 31) {
+                callCallback?.let { tm.unregisterTelephonyCallback(it) }
+            } else {
+                callListener?.let {
+                    @Suppress("DEPRECATION")
+                    tm.listen(it, PhoneStateListener.LISTEN_NONE)
+                }
+            }
+        } catch (e: Exception) {
+        }
         speech?.stop()
         speech?.shutdown()
         recognizer?.close()
@@ -571,6 +593,58 @@ class AssistantService : Service(), RecognitionListener {
             .setContentText(text)
             .setOngoing(true)
             .build()
+    }
+
+    private fun registerCallWatcher() {
+        if (callWatcherRegistered) return
+        if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val tm = getSystemService(Context.TELECOM_SERVICE) as TelephonyManager
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                val callback = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+                    override fun onCallStateChanged(state: Int) {
+                        onPhoneStateChanged(state)
+                    }
+                }
+                callCallback = callback
+                tm.registerTelephonyCallback(ContextCompat.getMainExecutor(this), callback)
+            } else {
+                val listener = object : PhoneStateListener() {
+                    @Deprecated("Deprecated in Java")
+                    override fun onCallStateChanged(state: Int, phoneNumber: String?) {
+                        onPhoneStateChanged(state)
+                    }
+                }
+                callListener = listener
+                @Suppress("DEPRECATION")
+                tm.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
+            }
+            callWatcherRegistered = true
+        } catch (e: Exception) {
+            Log.w(TAG, "Call watcher registration failed", e)
+        }
+    }
+
+    private fun onPhoneStateChanged(state: Int) {
+        if (state == TelephonyManager.CALL_STATE_RINGING) {
+            announceIncomingCall()
+        } else {
+            announcedRinging = false
+        }
+    }
+
+    private fun announceIncomingCall() {
+        if (announcedRinging) return
+        announcedRinging = true
+        val ar = prefsLang() == "ar"
+        say(
+            if (ar) "في اتصال داخل. قول: رد على الاتصال، أو: ارفضه."
+            else "Incoming call. Say: answer the call, or: decline it."
+        )
     }
 
     companion object {

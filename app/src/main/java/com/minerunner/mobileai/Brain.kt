@@ -337,6 +337,12 @@ class Brain(
 
         Regex("(?:open|launch|start) (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
 
+        if (t.contains(Regex("\\b(answer|pick up|accept)( the | my )?(call|phone|it)"))) {
+            return answerCall()
+        }
+        if (t.contains(Regex("\\b(decline|reject|dismiss)( the | my )?(call|it)"))) {
+            return endCall()
+        }
         if (t.contains(Regex("\\b(hang up|end (the )?call)\\b"))) {
             return endCall()
         }
@@ -628,6 +634,27 @@ class Brain(
             .replace(Regex("[^a-z ]"), " ")
             .replace(Regex(" +"), " ")
             .trim()
+    }
+
+    private fun answerCall(): String {
+        if (Build.VERSION.SDK_INT < 26) {
+            return "I can't answer calls on this Android version."
+        }
+        return try {
+            val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+            val granted = context.checkSelfPermission(
+                android.Manifest.permission.ANSWER_PHONE_CALLS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                "I need the phone permission to answer calls — allow it in the app once."
+            } else {
+                tm.acceptRingingCall()
+                ""
+            }
+        } catch (e: Exception) {
+            Log.w("Brain", "answerCall failed", e)
+            "I couldn't answer the call."
+        }
     }
 
     private fun endCall(): String {
@@ -1048,6 +1075,12 @@ class Brain(
             )
         }
         Regex("(?:^| )(?:افتح|شغل) (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
+        if (t.contains(Regex("رد على الاتصال|اقبل الاتصال|رد عليه|ارده"))) {
+            return answerCall()
+        }
+        if (t.contains(Regex("ارفض|اقطع الاتصال|منع الاتصال"))) {
+            return endCall()
+        }
         Regex("(?:^| )(?:اتصل ب|اتصل|كلم) (.+)").find(t)?.let { return startCall(it.groupValues[1].trim()) }
         Regex("(?:ابعت|بعت) (?:رسالة ل)?(.+?) (?:يقول|ان) (.+)").find(t)?.let {
             return textMessage(it.groupValues[1].trim(), it.groupValues[2].trim())
