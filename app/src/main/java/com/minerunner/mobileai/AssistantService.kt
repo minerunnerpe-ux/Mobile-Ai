@@ -177,7 +177,9 @@ class AssistantService : Service(), RecognitionListener {
 
     private fun startWakeMode() {
         mode = Mode.WAKE
-        restartRecognizer(wakeGrammar())
+        if (speech == null) {
+            restartRecognizer()
+        }
         updateNotification("Listening for \"hey ${assistantName()}\"")
     }
 
@@ -194,37 +196,43 @@ class AssistantService : Service(), RecognitionListener {
         return cleaned.ifBlank { null }
     }
 
-    private fun wakeGrammar(): String {
-        val phrases = mutableListOf("hey phone", "hey assistant", "ok phone")
-        wakeName()?.let {
-            phrases.add("hey $it")
-            phrases.add("ok $it")
-        }
-        return phrases.joinToString(",", "[", "]") { "\"$it\"" }
-    }
-
-    private fun enterActiveMode() {
+    private fun enterActiveMode(trigger: String, fromFinal: Boolean) {
         val now = SystemClock.elapsedRealtime()
         if (now - lastWakeTrigger < WAKE_COOLDOWN_MS) return
         lastWakeTrigger = now
         mode = Mode.ACTIVE
         lastActivity = now
         beep()
-        restartRecognizer(null)
         updateNotification("Listening...")
-        say("Yes?")
+        if (fromFinal) {
+            val command = stripWake(trigger)
+            if (command.isNotBlank()) {
+                handleCommand(command)
+            }
+        }
     }
 
-    private fun restartRecognizer(grammar: String?) {
+    private fun stripWake(text: String): String {
+        val name = wakeName()
+        val wakeRegex = if (name != null) {
+            Regex("^(?:hey|ok|okay)[\\s,:]*(?:phone|assistant|${Regex.escape(name)})[\\s,:]*",
+                RegexOption.IGNORE_CASE)
+        } else {
+            Regex("^(?:hey|ok|okay)[\\s,:]*(?:phone|assistant)[\\s,:]*",
+                RegexOption.IGNORE_CASE)
+        }
+        return wakeRegex.replaceFirst(text.trim(), "")
+            .trim()
+            .replace(Regex("^(?:please|um|uh)[\\s,:]*"), "")
+            .trim()
+    }
+
+    private fun restartRecognizer() {
         speech?.stop()
         speech?.shutdown()
         recognizer?.close()
         val m = model ?: return
-        recognizer = if (grammar == null) {
-            Recognizer(m, SAMPLE_RATE)
-        } else {
-            Recognizer(m, SAMPLE_RATE, grammar)
-        }
+        recognizer = Recognizer(m, SAMPLE_RATE)
         speech = SpeechService(recognizer!!, SAMPLE_RATE)
         speech?.startListening(this)
     }
@@ -232,11 +240,7 @@ class AssistantService : Service(), RecognitionListener {
     private fun resumeListening() {
         if (mode == Mode.LOADING) return
         if (speaking) return
-        if (mode == Mode.WAKE) {
-            restartRecognizer(wakeGrammar())
-        } else {
-            restartRecognizer(null)
-        }
+        restartRecognizer()
     }
 
     private fun extractText(json: String, key: String): String {
@@ -250,7 +254,7 @@ class AssistantService : Service(), RecognitionListener {
     override fun onPartialResult(hypothesis: String) {
         val text = extractText(hypothesis, "partial")
         when (mode) {
-            Mode.WAKE -> if (isWakePhrase(text)) enterActiveMode()
+            Mode.WAKE -> if (isWakePhrase(text)) enterActiveMode(text, fromFinal = false)
             Mode.ACTIVE -> lastActivity = SystemClock.elapsedRealtime()
             Mode.LOADING -> Unit
         }
@@ -268,15 +272,16 @@ class AssistantService : Service(), RecognitionListener {
         val text = extractText(json, "text")
         val now = SystemClock.elapsedRealtime()
         when (mode) {
-            Mode.WAKE -> if (isWakePhrase(text)) enterActiveMode()
+            Mode.WAKE -> if (isWakePhrase(text)) enterActiveMode(text, fromFinal = true)
             Mode.ACTIVE -> {
                 lastActivity = now
-                if (text.isNotBlank() &&
-                    !(text == lastHandled && now - lastHandledAt < DUPLICATE_WINDOW_MS)
+                val command = stripWake(text)
+                if (command.isNotBlank() &&
+                    !(command == lastHandled && now - lastHandledAt < DUPLICATE_WINDOW_MS)
                 ) {
-                    lastHandled = text
+                    lastHandled = command
                     lastHandledAt = now
-                    handleCommand(text)
+                    handleCommand(command)
                 }
             }
             Mode.LOADING -> Unit

@@ -10,11 +10,13 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import android.util.Log
@@ -65,8 +67,7 @@ class Brain(
                     }
                 context.getSharedPreferences("settings", Context.MODE_PRIVATE)
                     .edit().putString("name", name).apply()
-                return "Okay, you can call me $name from now on. " +
-                    "I'll answer to \"hey ${name.lowercase()}\"."
+                return ""
             }
 
         if (t.contains("how are you")) {
@@ -106,7 +107,7 @@ class Brain(
         Regex("(?:take a note|make a note|note that|write down)[:,]? (.+)")
             .find(t)?.let {
                 notes.add(it.groupValues[1])
-                return "Noted."
+                return ""
             }
         if (t.contains(Regex("read (my |the )?notes|what are my notes"))) {
             val all = notes.read()
@@ -118,7 +119,7 @@ class Brain(
         }
         if (t.contains(Regex("delete (my |the )?notes|clear (my |the )?notes"))) {
             val count = notes.clear()
-            return if (count == 0) "You had no notes." else "Deleted $count notes."
+            return ""
         }
 
         Regex("what(?:'s| is) (\\d+) ?%?(?: percent)? of (\\d+)")
@@ -153,13 +154,36 @@ class Brain(
         Regex("remember (?:that )?(.+?) is (.+)")
             .find(t)?.let {
                 memory.put(it.groupValues[1], it.groupValues[2])
-                return "Okay, I'll remember that."
+                return ""
             }
 
         Regex("(?:what(?:'s| is| was)|when is|do you remember) (?:my |the )?(.+)")
             .find(t)?.let {
                 memory.recall(it.groupValues[1])?.let { v -> return "$v." }
             }
+
+        Regex("(?:turn |make it )?(?:the )?volume (up|down)")
+            .find(t)?.let { return adjustVolume(it.groupValues[1]) }
+        if (t.contains(Regex("\\bmute\\b"))) {
+            return adjustVolume("mute")
+        }
+        if (t.contains(Regex("play (some )?music|play a song"))) {
+            return openCategory(Intent.CATEGORY_APP_MUSIC, "music")
+        }
+        if (t.contains(Regex("take (a|another) (photo|picture|selfie)|open (the )?camera"))) {
+            return openCategory(Intent.CATEGORY_APP_CAMERA, "camera")
+        }
+        if (t.contains(Regex("open (?:the )?(?:wi-?fi|internet|network) settings"))) {
+            return openSettings(Settings.ACTION_WIFI_SETTINGS)
+        }
+        if (t.contains(Regex("open (?:the )?bluetooth settings"))) {
+            return openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
+        }
+        if (t.contains(Regex("open (?:the )?settings"))) {
+            return openSettings(Settings.ACTION_SETTINGS)
+        }
+        Regex("\\btext (?:message to )?(.+?)(?: saying| that | about |,|:) (.+)")
+            .find(t)?.let { return textMessage(it.groupValues[1].trim(), it.groupValues[2].trim()) }
 
         Regex("open (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
 
@@ -177,10 +201,59 @@ class Brain(
 
         tryMath(t)?.let { return it }
 
-        val examples = "I can tell the time or date, set timers, give reminders, " +
-            "remember things you tell me, open apps, use the flashlight, " +
-            "report the battery, and do math."
-        return "I heard: ${raw.trim()}. $examples"
+        return fallbacks[Random.nextInt(fallbacks.size)]
+    }
+
+    private val fallbacks = listOf(
+        "Sorry, I can't do that yet.",
+        "I don't know how to do that one.",
+        "That's still beyond me for now."
+    )
+
+    private fun adjustVolume(direction: String): String {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        when (direction) {
+            "up" -> audio.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            "down" -> audio.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            else -> audio.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+        }
+        return ""
+    }
+
+    private fun openCategory(category: String, label: String): String {
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(category)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return if (intent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(intent)
+            ""
+        } else {
+            "I couldn't find a $label app on this phone."
+        }
+    }
+
+    private fun openSettings(action: String): String {
+        context.startActivity(
+            Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return ""
+    }
+
+    private fun textMessage(to: String, body: String): String {
+        val digits = to.replace(Regex("[^0-9+]"), "")
+        val number = if (digits.length >= 3 && digits == to.replace(" ", "")) {
+            digits
+        } else {
+            findContactNumber(to) ?: return "I couldn't find $to in your contacts."
+        }
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        intent.putExtra("sms_body", body)
+        context.startActivity(intent)
+        return ""
     }
 
     private fun setTimer(m: MatchResult): String {
@@ -196,14 +269,14 @@ class Brain(
         }
         timers[label] = task
         handler.postDelayed(task, seconds * 1000L)
-        return "Timer set for ${prettyDuration(seconds)}."
+        return ""
     }
 
     private fun cancelTimers(): String {
-        if (timers.isEmpty()) return "There are no timers running."
+        if (timers.isEmpty()) return ""
         timers.values.forEach { handler.removeCallbacks(it) }
         timers.clear()
-        return "Timers cancelled."
+        return ""
     }
 
     private fun scheduleReminder(m: MatchResult): String {
@@ -214,7 +287,7 @@ class Brain(
             say("Reminder: $what")
         }
         handler.postDelayed(task, seconds * 1000L)
-        return "I'll remind you to $what in ${prettyDuration(seconds)}."
+        return ""
     }
 
     private fun notifyNow(title: String, content: String): String {
@@ -232,7 +305,7 @@ class Brain(
             .setAutoCancel(true)
             .build()
         nm.notify(content.hashCode(), notification)
-        return "$title noted."
+        return ""
     }
 
     private fun openApp(query: String): String {
@@ -251,7 +324,7 @@ class Brain(
         return if (launch != null) {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(launch)
-            "Opening ${match.loadLabel(pm)}."
+            ""
         } else {
             "I couldn't launch that app."
         }
@@ -275,7 +348,7 @@ class Brain(
             val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$clean"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-            "Calling $label."
+            ""
         } else {
             val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$clean"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -348,7 +421,7 @@ class Brain(
                 ?: return "This phone has no flash."
             torchOn = on ?: !torchOn
             cm.setTorchMode(id, torchOn)
-            if (torchOn) "Flashlight on." else "Flashlight off."
+            ""
         } catch (e: Exception) {
             Log.w("Brain", "Torch failed", e)
             "The flashlight didn't work."
