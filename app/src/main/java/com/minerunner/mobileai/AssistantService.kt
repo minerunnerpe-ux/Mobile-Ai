@@ -67,6 +67,7 @@ class AssistantService : Service(), RecognitionListener {
     private var warnedMemory = false
     @Volatile private var restartingRecognizer = false
     private var recognizerRetries = 0
+    private var tone: ToneGenerator? = null
     private lateinit var notifications: NotificationManager
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -74,7 +75,7 @@ class AssistantService : Service(), RecognitionListener {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
-        CrashGuard.install(applicationContext) {
+        CrashGuard.setRecover {
             handler.post {
                 try {
                     speech?.stop()
@@ -312,6 +313,11 @@ class AssistantService : Service(), RecognitionListener {
         recognizer?.close()
         tts?.stop()
         tts?.shutdown()
+        try {
+            tone?.release()
+        } catch (e: Exception) {
+        }
+        tone = null
         isRunning = false
         super.onDestroy()
     }
@@ -602,8 +608,10 @@ class AssistantService : Service(), RecognitionListener {
 
     private fun beep() {
         try {
-            ToneGenerator(AudioManager.STREAM_MUSIC, 80)
-                .startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+            if (tone == null) {
+                tone = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
+            }
+            tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
         } catch (e: Exception) {
             Log.w(TAG, "Beep failed", e)
         }

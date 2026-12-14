@@ -170,6 +170,8 @@ class MainActivity : AppCompatActivity() {
             - Everything works offline, except questions he answers out loud (those need internet).
             - He cleans the phone in the background and warns you about battery and storage.
             - If he ever stops: open the app once, press START, and he stays alive again.
+            - If he crashes: open the app, tap Error log, then Copy, and send it.
+            - If the app itself won't open: Files app > Downloads > mobileai-crash.log
             - If his Arabic voice sounds off: Settings > General management > Text-to-speech > Install voice data > Arabic.
         """.trimIndent()
         AlertDialog.Builder(this)

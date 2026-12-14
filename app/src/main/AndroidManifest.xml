@@ -19,6 +19,8 @@
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
 
     <application
+        android:name=".MobileAiApp"
+        android:largeHeap="true"
         android:label="Mobile AI"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

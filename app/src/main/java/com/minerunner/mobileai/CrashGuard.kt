@@ -2,10 +2,14 @@ package com.minerunner.mobileai
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.MediaStore
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -23,7 +27,14 @@ object CrashGuard {
     @Volatile
     private var installed = false
 
-    fun install(appContext: Context, recover: (() -> Unit)?) {
+    @Volatile
+    private var recover: (() -> Unit)? = null
+
+    fun setRecover(r: (() -> Unit)?) {
+        recover = r
+    }
+
+    fun install(appContext: Context) {
         if (installed) return
         installed = true
         val previous = Thread.getDefaultUncaughtExceptionHandler()
@@ -48,6 +59,27 @@ object CrashGuard {
         }
     }
 
+    fun logMarker(context: Context, line: String) {
+        val entry = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date()) + " " + line + "\n"
+        for (f in logFiles(context)) {
+            try {
+                f.appendText(entry)
+                capFile(f)
+            } catch (e: Exception) {
+            }
+        }
+        mirrorToDownloads(context)
+    }
+
+    private fun logFiles(context: Context): List<File> {
+        val targets = mutableListOf<File>(File(context.filesDir, "crash.log"))
+        try {
+            context.getExternalFilesDir(null)?.let { targets.add(File(it, "crash.log")) }
+        } catch (e: Exception) {
+        }
+        return targets
+    }
+
     private fun writeLog(context: Context, thread: Thread, isMain: Boolean, throwable: Throwable) {
         val trace = try {
             val sw = StringWriter()
@@ -59,20 +91,58 @@ object CrashGuard {
         val entry = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date()) +
             " thread=" + thread.name + (if (isMain) " [MAIN]" else "") + "\n" +
             throwable.javaClass.name + ": " + throwable.message + "\n" + trace + "\n"
-        val targets = mutableListOf<File>(File(context.filesDir, "crash.log"))
-        try {
-            context.getExternalFilesDir(null)?.let { targets.add(File(it, "crash.log")) }
-        } catch (e: Exception) {
-        }
-        for (f in targets) {
+        for (f in logFiles(context)) {
             try {
                 f.appendText(entry)
-                if (f.length() > 200_000L) {
-                    val text = f.readText()
-                    f.writeText(text.substring(text.length - 100_000))
-                }
+                capFile(f)
             } catch (e: Exception) {
             }
+        }
+        mirrorToDownloads(context)
+    }
+
+    private fun capFile(f: File) {
+        if (f.length() > 200_000L) {
+            val text = f.readText()
+            f.writeText(text.substring(text.length - 100_000))
+        }
+    }
+
+    private fun mirrorToDownloads(context: Context) {
+        try {
+            val src = File(context.filesDir, "crash.log")
+            if (!src.exists()) return
+            val text = src.readText().takeLast(60_000)
+            if (Build.VERSION.SDK_INT >= 29) {
+                val resolver = context.contentResolver
+                try {
+                    resolver.delete(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        MediaStore.Downloads.DISPLAY_NAME + "=?",
+                        arrayOf("mobileai-crash.log")
+                    )
+                } catch (e: Exception) {
+                }
+                val values = ContentValues()
+                values.put(MediaStore.Downloads.DISPLAY_NAME, "mobileai-crash.log")
+                values.put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                values.put(MediaStore.Downloads.IS_PENDING, 1)
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return
+                resolver.openOutputStream(uri)?.use { out ->
+                    out.write(text.toByteArray())
+                }
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } else {
+                val dir = Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS
+                )
+                dir.mkdirs()
+                File(dir, "mobileai-crash.log").writeText(text)
+            }
+        } catch (e: Exception) {
         }
     }
 
