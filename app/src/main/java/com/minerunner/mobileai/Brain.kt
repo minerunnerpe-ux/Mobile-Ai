@@ -19,7 +19,6 @@ import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.telecom.TelecomManager
-import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import android.util.Log
 import android.view.KeyEvent
@@ -51,15 +50,6 @@ class Brain(
     @Volatile private var appsCache: List<Pair<String, String>>? = null
     @Volatile private var appsCacheAt = 0L
     private var lastActionCommand: String? = null
-    private val friendTick = object : Runnable {
-        override fun run() {
-            try {
-                friendSay()
-            } catch (e: Exception) {
-            }
-            handler.postDelayed(this, FRIEND_INTERVAL_MS)
-        }
-    }
     private val optimizer = object : Runnable {
         override fun run() {
             PhoneOptimizer.optimize(context)
@@ -73,7 +63,6 @@ class Brain(
             NotificationChannel(ALERTS_CHANNEL, "Timers and reminders", NotificationManager.IMPORTANCE_DEFAULT)
         )
         handler.postDelayed(optimizer, OPTIMIZE_INTERVAL_MS)
-        handler.postDelayed(friendTick, FRIEND_INTERVAL_MS)
         loadContactsAsync()
         loadAppsAsync()
     }
@@ -121,14 +110,6 @@ class Brain(
                 }
             }
 
-        if (t.contains(Regex("friend mode off|stop checking on me"))) {
-            prefs.edit().putBoolean("friend_mode", false).apply()
-            return "Done — I'll only speak when you ask."
-        }
-        if (t.contains(Regex("friend mode on|be my friend|check on me"))) {
-            prefs.edit().putBoolean("friend_mode", true).apply()
-            return "Friends it is. I'll check on you now and then."
-        }
         if (t.contains(Regex("stop talking|end the chat|stop the chat"))) {
             prefs.edit().remove("chat_mode").apply()
             return "Okay — wake me with your name when you need me."
@@ -229,13 +210,11 @@ class Brain(
         }
 
         if (t.contains(Regex("what can you do|^help\\b"))) {
-            return "I can tell time and date, call and text people, set alarms, timers " +
-                "and reminders, remember facts, take notes, convert units, control " +
-                "the volume, open apps, use the flashlight, take photos, play music, " +
-                "report the battery, control music playback, open wifi, bluetooth and " +
-                "settings pages, do math, answer questions, tell jokes, share fun " +
-                "facts, and learn new tricks. Teach me by saying: learn that pizza time " +
-                "means set a timer for 30 minutes."
+            return "I can call people, send WhatsApp messages, search the web quietly " +
+                "in the background, open apps, control volume and brightness, open " +
+                "wifi, bluetooth and settings pages, control music playback, use the " +
+                "flashlight, set alarms, timers and reminders, report the battery, do " +
+                "math, tell jokes and facts, and learn new tricks."
         }
         if (t.contains("flip a coin")) {
             return if (Random.nextBoolean()) "Heads." else "Tails."
@@ -412,34 +391,8 @@ class Brain(
         Regex("(?:send (?:a )?whatsapp(?: message)? to|whatsapp) (.+)").find(t)?.let {
             return whatsappMessage(it.groupValues[1].trim(), "")
         }
-        Regex("(?:play|search) (.+?) on youtube").find(t)?.let {
-            return searchInApp(
-                it.groupValues[1], "com.google.android.youtube",
-                "https://www.youtube.com/results?search_query="
-            )
-        }
-        Regex("(?:play|search) (.+?) on spotify").find(t)?.let {
-            return spotifySearch(it.groupValues[1])
-        }
-        Regex("(?:post|share) (.+?) on (facebook|twitter|instagram)").find(t)?.let {
-            val pkg = when (it.groupValues[2]) {
-                "facebook" -> "com.facebook.katana"
-                "twitter" -> "com.twitter.android"
-                else -> "com.instagram.android"
-            }
-            return shareTo(it.groupValues[1].trim(), pkg)
-        }
-        Regex("(?:navigate|drive|directions|take me) (?:to )?(.+)").find(t)?.let {
-            return navigateTo(it.groupValues[1].trim())
-        }
-
-        Regex("\\btext (?:message to )?(.+?)(?: saying| that | about |,|:) (.+)")
-            .find(t)?.let { return textMessage(it.groupValues[1].trim(), it.groupValues[2].trim()) }
-
         Regex("(?:search(?: for| the web for)?|google|look up) (.+)")
             .find(t)?.let { backgroundSearch(it.groupValues[1].trim()); return "" }
-
-        Regex("uninstall (.+)").find(t)?.let { return uninstallApp(it.groupValues[1]) }
 
         Regex("(?:open|launch|start) (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
 
@@ -542,35 +495,6 @@ class Brain(
         context.startActivity(
             Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-        return ""
-    }
-
-    private fun textMessage(to: String, body: String): String {
-        val digits = to.replace(Regex("[^0-9+]"), "")
-        val number = if (digits.length >= 3 && digits == to.replace(" ", "")) {
-            digits
-        } else {
-            findContactNumber(to) ?: return openContacts()
-        }
-        val granted = context.checkSelfPermission(android.Manifest.permission.SEND_SMS) ==
-            PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            return try {
-                SmsManager.getDefault().sendTextMessage(number, null, body, null, null)
-                ""
-            } catch (e: Exception) {
-                Log.w("Brain", "sms failed", e)
-                openSmsApp(number, body)
-            }
-        }
-        return openSmsApp(number, body)
-    }
-
-    private fun openSmsApp(number: String, body: String): String {
-        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        intent.putExtra("sms_body", body)
-        context.startActivity(intent)
         return ""
     }
 
@@ -1095,14 +1019,6 @@ class Brain(
         if (t.contains("عربي")) {
             return "أنا كلمك عربي أصلا. تحب أعمل ايك؟"
         }
-        if (t.contains(Regex("اقفل وضع الصاحب|بطل تقول كلام من نفسك"))) {
-            prefs.edit().putBoolean("friend_mode", false).apply()
-            return "تمام — مش هتكلم غير لما تناديني."
-        }
-        if (t.contains(Regex("شغل وضع الصاحب|خليك صاحبي|بقالي صاحبي"))) {
-            prefs.edit().putBoolean("friend_mode", true).apply()
-            return "تمام يا صاحبي، هأسأل عليك كل شوية."
-        }
         if (t.contains(Regex("بطل نتكلم|خلاص كفاية|اسكت لحد ما اناديك"))) {
             prefs.edit().remove("chat_mode").apply()
             return "تمام — ناديني باسمي لما تحب."
@@ -1285,10 +1201,6 @@ class Brain(
                 AudioManager.STREAM_RING
             )
         }
-        Regex("(?:امسح|احذف|شيل) (?:تطبيق )?(.+)").find(t)?.let {
-            return uninstallApp(it.groupValues[1])
-        }
-
         Regex("(?:^| )(?:افتح|شغل) (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
         if (t.contains(Regex("رد على الاتصال|اقبل الاتصال|رد عليه|ارده"))) {
             return answerCall()
@@ -1302,27 +1214,6 @@ class Brain(
         }
         Regex("(?:ابعت|بعت) واتساب (?:لـ|ل)(.+)").find(t)?.let {
             return whatsappMessage(it.groupValues[1].trim(), "")
-        }
-        Regex("(?:شغل|دور) (.+?) (?:علي يوتيوب|على يوتيوب|في يوتيوب)").find(t)?.let {
-            return searchInApp(
-                it.groupValues[1], "com.google.android.youtube",
-                "https://www.youtube.com/results?search_query="
-            )
-        }
-        Regex("(?:شغل|دور) (.+?) (?:علي سبوتيفاي|على سبوتيفاي|في سبوتيفاي)").find(t)?.let {
-            return spotifySearch(it.groupValues[1])
-        }
-        Regex("انشر (.+?) (?:علي فيسبوك|على فيسبوك|في فيسبوك)").find(t)?.let {
-            return shareTo(it.groupValues[1].trim(), "com.facebook.katana")
-        }
-        Regex("انشر (.+?) (?:علي انستجرام|على انستجرام|في انستجرام)").find(t)?.let {
-            return shareTo(it.groupValues[1].trim(), "com.instagram.android")
-        }
-        Regex("(?:وديني|امشي|اعمل اتجاه|اتجه) (?:لـ|لى|ل|إلي)?(.+)").find(t)?.let {
-            return navigateTo(it.groupValues[1].trim())
-        }
-        Regex("(?:ابعت|بعت) (?:رسالة ل)?(.+?) (?:يقول|ان) (.+)").find(t)?.let {
-            return textMessage(it.groupValues[1].trim(), it.groupValues[2].trim())
         }
         Regex("(?:دور علي|دور على|ابحث عن|دور|ابحث) (.+)").find(t)?.let {
             backgroundSearch(it.groupValues[1].trim())
@@ -1473,16 +1364,6 @@ class Brain(
         }
     }
 
-    private fun uninstallApp(query: String): String {
-        val pkg = findAppPackage(query)
-            ?: return "I couldn't find an app called $query."
-        context.startActivity(
-            Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-        return ""
-    }
-
     private fun whatsappMessage(to: String, body: String): String {
         val digits = to.replace(Regex("[^0-9+]"), "")
         val number = if (digits.length >= 8) {
@@ -1504,97 +1385,9 @@ class Brain(
         }
     }
 
-    private fun searchInApp(query: String, pkg: String, urlTemplate: String): String {
-        val intent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse(urlTemplate + Uri.encode(query))
-        ).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return try {
-            context.startActivity(intent)
-            ""
-        } catch (e: Exception) {
-            val launch = context.packageManager.getLaunchIntentForPackage(pkg)
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(launch)
-            }
-            ""
-        }
-    }
-
-    private fun spotifySearch(query: String): String {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(query)))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return try {
-            context.startActivity(intent)
-            ""
-        } catch (e: Exception) {
-            val launch = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(launch)
-            }
-            ""
-        }
-    }
-
-    private fun shareTo(text: String, pkg: String): String {
-        val intent = Intent(Intent.ACTION_SEND)
-            .setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT, text)
-            .setPackage(pkg)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return try {
-            context.startActivity(intent)
-            ""
-        } catch (e: Exception) {
-            openAppList()
-        }
-    }
-
-    private fun navigateTo(place: String): String {
-        val intent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("google.navigation:q=" + Uri.encode(place))
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return if (intent.resolveActivity(context.packageManager) != null) {
-            context.startActivity(intent)
-            ""
-        } else {
-            openAppList()
-        }
-    }
-
-    private fun friendSay() {
-        if (!prefs.getBoolean("friend_mode", true)) return
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        if (hour < 9 || hour >= 23) return
-        if (Random.nextInt(100) >= 35) return
-        val ar = (prefs.getString("lang", "en") ?: "en") == "ar"
-        val lines = if (ar) arFriendLines else friendLines
-        say(lines[Random.nextInt(lines.size)])
-    }
-
-    private val friendLines = listOf(
-        "Just checking on you — everything's running smooth.",
-        "Remember to drink some water.",
-        "If you need anything, you know I'm here.",
-        "Miss me? Just say hey.",
-        "Quick tip: say 'learn that X means Y' and I'll do it forever."
-    )
-
-    private val arFriendLines = listOf(
-        "بس بأسأل عليك، كله تمام؟",
-        "فاكرب تشرب مية.",
-        "لو محتاج أي حاجة، أنا هنا.",
-        "وحشتني، قول هي موبايل.",
-        "نصيحة: قول اتعلم ان كذا يعني كذا وأعملها ليك دايما."
-    )
-
     companion object {
         private const val ALERTS_CHANNEL = "alerts"
         private const val OPTIMIZE_INTERVAL_MS = 30 * 60_000L
-        private const val FRIEND_INTERVAL_MS = 45 * 60_000L
         private const val CACHE_TTL_MS = 10 * 60_000L
 
         private val jokes = listOf(

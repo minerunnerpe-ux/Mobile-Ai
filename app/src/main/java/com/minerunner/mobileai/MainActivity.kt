@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
         val text = """
             HOW TO USE — طريقة الاستخدام
 
-            1) Press START and allow everything it asks (microphone, phone, contacts, SMS, notifications, battery optimization, display over other apps). After that he runs forever by himself — you never need to open this app again.
+            1) Press START and allow everything it asks (microphone, phone, contacts, notifications, battery optimization, display over other apps). After that he runs forever by himself — you never need to open this app again.
 
             2) Say the wake word: "hey <assistant name>" (default: hey phone). In Arabic mode: "يا موبايل".
 
@@ -92,8 +92,9 @@ class MainActivity : AppCompatActivity() {
 
             COMMANDS (English):
             - What time is it? / What's the date?
-            - Call mama / Text mama saying I am coming
+            - Call mama (he searches your contacts and finds her even if you mispronounce)
             - When the phone rings he tells you — say: answer the call, or: decline it / hang up
+            - Send a WhatsApp to mama saying I'm coming (opens the chat with your text ready)
             - Set a timer for 5 minutes / Wake me up at 7 am / Remind me to eat at 2 pm
             - Open WhatsApp / Play music / Pause music / Next song / Previous song
             - Turn on wifi / Turn on bluetooth / Open battery settings / Display settings / Storage settings / Date and time settings
@@ -105,17 +106,13 @@ class MainActivity : AppCompatActivity() {
             - Learn that pizza time means set a timer for 30 minutes
             - Speak arabic / Speak english
             - Say: let's talk — he stays listening without the wake word until you say: stop talking
-            - He checks on you now and then like a friend. Say: friend mode off to stop it
             - Say: again — he repeats the last thing he did
-            - Brightness up / Brightness to 60% / Uninstall WhatsApp
-            - Send a WhatsApp to mama saying I'm coming (opens the chat with your text ready)
-            - Play Despacito on youtube / play X on spotify
-            - Post to facebook / share on instagram (opens the app with your text ready)
-            - Navigate to home (starts Google Maps directions)
+            - Brightness up / Brightness to 60%
+            - Search who invented the phone — he looks it up silently and answers out loud
 
             الأوامر (عربي):
             - الساعة كام؟ / النهارده كام؟
-            - كلم ماما / ابعت ماما يقول اني جاي
+            - كلم ماما / ابعت واتساب لماما يقول اني جاي
             - لما ييجي اتصال هيقولك — قول: رد على الاتصال، أو: ارفضه
             - حط تايمر 5 دقايق / صحيني الساعة 7 / فكرني بدوا الدوا الساعة 9
             - افتح واتساب / شغل موسيقي / اقفل الأغنية / اللي بعدها / اللي قبلها
@@ -126,13 +123,9 @@ class MainActivity : AppCompatActivity() {
             - انسى وقت البيتزا (لينسي حاجة اتعلملك)
             - اتكلم انجليزي للتحويل للإنجليزي
             - قول: يلا نتكلم — هيفضل سامعك من غير كلمة السحب لحد ما تقول: خلاص كفاية
-            - هو بيأسأل عليك كل شوية زي الصاحب. قول: اقفل وضع الصاحب لو مش عايز
             - قول: تاني — يعيد آخر حاجة عملها
-            - السطوع اعلي / السطوع اقل / امسح واتساب
-            - ابعت واتساب لماما يقول اني جاي (يفتح الشات والرسالة جاهزة)
-            - شغل شفيك علي يوتيوب / شغل اغنية علي سبوتيفاي
-            - انشر كذا علي فيسبوك / علي انستجرام
-            - وديني للبيت (يفتح خرايط جوجل على طول)
+            - السطوع اعلي / السطوع اقل
+            - دور علي مين اخترع التليفون — يدور في الخلفية ويجاكم بصوت عالي
 
             GOOD TO KNOW:
             - Everything works offline, except questions he answers out loud (those need internet).
@@ -152,7 +145,6 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.CALL_PHONE,
             Manifest.permission.READ_CONTACTS,
-            Manifest.permission.SEND_SMS,
             Manifest.permission.ANSWER_PHONE_CALLS,
             Manifest.permission.READ_PHONE_STATE
         )
