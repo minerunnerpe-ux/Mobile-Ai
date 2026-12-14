@@ -80,7 +80,7 @@ class Brain(
     }
 
     private fun handleInner(raw: String): String {
-        val t = raw.trim().lowercase(Locale.US)
+        var t = raw.trim().lowercase(Locale.US)
         if (t.isBlank()) return ""
 
         val lang = when {
@@ -94,6 +94,7 @@ class Brain(
         if (lang == "ar") {
             return handleArabic(raw.trim())
         }
+        t = fixCommand(t)
 
         Regex("speak (?:in )?(arabic|english)|talk (?:in )?(arabic|english)")
             .find(t)?.let {
@@ -431,6 +432,64 @@ class Brain(
         "Do you want a timer, a reminder, a note, or should I open something?",
         "I can set that up as a timer, a reminder, or a note — which one?",
         "Give me a bit more: should I remind you, note it, or open something?"
+    )
+
+    private fun fixCommand(t: String): String {
+        var s = t
+            .replace("what's app", "whatsapp")
+            .replace("whats app", "whatsapp")
+            .replace("you tube", "youtube")
+            .replace("you tupe", "youtube")
+            .replace("face book", "facebook")
+        val words = s.split(" ").filter { it.isNotBlank() }
+        if (words.isEmpty()) return s
+        val first = words.first()
+        if (first.length < 3 || commandVerbs.contains(first) || politenessWords.contains(first)) {
+            return s
+        }
+        var best: String? = null
+        var bestScore = Int.MAX_VALUE
+        for (v in commandVerbs) {
+            val d = Text.levenshtein(first, v)
+            val allowed = when {
+                first.length <= 3 -> 1
+                first.length <= 5 -> 2
+                else -> 3
+            }
+            if (d in 1..allowed && d < bestScore) {
+                bestScore = d
+                best = v
+            }
+        }
+        if (best != null) {
+            return (listOf(best) + words.drop(1)).joinToString(" ")
+        }
+        return s
+    }
+
+    private val commandVerbs = listOf(
+        "open", "launch", "start", "run",
+        "call", "dial",
+        "send", "whatsapp", "message",
+        "play", "pause", "stop", "skip", "next", "previous",
+        "set", "turn", "make", "take",
+        "remind", "wake", "cancel",
+        "search", "google", "find", "look",
+        "tell", "say", "give",
+        "mute", "louder", "quieter",
+        "brightness", "check", "show", "read", "remember", "learn", "forget",
+        "answer", "decline", "hang", "again", "speak", "talk"
+    )
+
+    private val politenessWords = setOf(
+        "please", "hey", "hi", "ok", "okay", "could", "would", "can", "will",
+        "just", "now", "the", "to", "me", "my", "you", "do", "does", "is",
+        "and", "for", "let", "lets", "good", "nice", "well", "done",
+        "cool", "food", "book", "mood", "wood", "hood", "so", "too", "very",
+        "flip", "like", "love", "walk", "work", "cold", "best", "test",
+        "rest", "light", "night", "right", "white", "wait", "want", "know",
+        "high", "day", "way", "home", "song", "sing", "clock", "phone",
+        "how", "thank", "than", "when", "then"
     )
 
     private fun adjustVolume(direction: String, stream: Int = AudioManager.STREAM_MUSIC): String {
