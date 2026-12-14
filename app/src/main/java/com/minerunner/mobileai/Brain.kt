@@ -866,10 +866,10 @@ class Brain(
         if (t.contains(Regex("النهارده كام|التاريخ|النهارده ايه|كام اليوم|انهرده كام"))) {
             return "النهارده ${SimpleDateFormat("EEEE، MMMM d", Locale("ar")).format(Date())}."
         }
-        if (t.contains(Regex("البطاريه|الشحن كام|البطار\S*"))) {
+        if (t.contains(Regex("البطاريه|الشحن كام|البطار\\S*"))) {
             return arBattery()
         }
-        Regex("(?:حط|ضبط|اظبط) (?:تايمر|استوب واتش)? ?(?:ل)? ?(\d+) ?(دقيقة|دقايق|ثانية|ثواني|ساعة|ساعات)")
+        Regex("(?:حط|ضبط|اظبط) (?:تايمر|استوب واتش)? ?(?:ل)? ?(\\d+) ?(دقيقة|دقايق|ثانية|ثواني|ساعة|ساعات)")
             .find(t)?.let {
                 var seconds = it.groupValues[1].toLong() * unitSeconds(it.groupValues[2])
                 val label = "timer-${System.nanoTime()}"
@@ -882,18 +882,18 @@ class Brain(
                 handler.postDelayed(task, seconds * 1000L)
                 return ""
             }
-        Regex("(?:صحيني|حط منبه|ضبط منبه|ظبط منبه)(?: الساعة)? (\d{1,2})(?::(\d{2}))? ?(ص|م|صباحا|مساء)?(?!\\s*(?:دقيقة|دقايق|ثانية|ثواني|ساعة|ساعات))")
+        Regex("(?:صحيني|حط منبه|ضبط منبه|ظبط منبه)(?: الساعة)? (\\d{1,2})(?::(\\d{2}))? ?(ص|م|صباحا|مساء)?(?!\\s*(?:دقيقة|دقايق|ثانية|ثواني|ساعة|ساعات))")
             .find(t)?.let {
                 val (h, mn) = parseClockAr(it.groupValues[1], it.groupValues[2], it.groupValues[3])
                 return scheduleAtNext(h, mn, "منبه", "قوم يا نايم!", "المنبه! قوم.")
             }
-        Regex("فكرني (?:ب)?(.+?) (?:الساعة|في الساعة) (\d{1,2})(?::(\d{2}))? ?(ص|م|صباحا|مساء)?")
+        Regex("فكرني (?:ب)?(.+?) (?:الساعة|في الساعة) (\\d{1,2})(?::(\\d{2}))? ?(ص|م|صباحا|مساء)?")
             .find(t)?.let {
                 val what = it.groupValues[1].trim()
                 val cal = parseClockAr(it.groupValues[2], it.groupValues[3], it.groupValues[4])
                 return scheduleAtNext(cal.first, cal.second, "فكرني", what, "فكرتك: $what")
             }
-        Regex("فكرني (?:ب)?(.+?) بعد (\d+) (دقيقة|دقايق|ثانية|ثواني|ساعة|ساعات)")
+        Regex("فكرني (?:ب)?(.+?) بعد (\\d+) (دقيقة|دقايق|ثانية|ثواني|ساعة|ساعات)")
             .find(t)?.let {
                 val what = it.groupValues[1].trim()
                 val seconds = it.groupValues[2].toLong() * unitSeconds(it.groupValues[3])
@@ -1038,8 +1038,8 @@ class Brain(
                 c == 'أ' || c == 'إ' || c == 'آ' -> sb.append('ا')
                 c == 'ى' -> sb.append('ي')
                 c == 'ة' -> sb.append('ه')
-                c in '\u0660'..'\u0669' -> sb.append(c - '\u0660' + '0')
-                c in '\u06F0'..'\u06F9' -> sb.append(c - '\u06F0' + '0')
+                c in '\u0660'..'\u0669' -> sb.append('0' + (c - '\u0660'))
+                c in '\u06F0'..'\u06F9' -> sb.append('0' + (c - '\u06F0'))
                 else -> sb.append(c)
             }
         }

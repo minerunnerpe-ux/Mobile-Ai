@@ -104,7 +104,7 @@ internal object Text {
             's' to '2', 'x' to '2', 'z' to '2',
             'd' to '3', 't' to '3', 'l' to '4', 'm' to '5', 'n' to '5', 'r' to '6'
         )
-        val sb = StringBuilder().append(first.uppercaseChar)
+        val sb = StringBuilder().append(first.uppercaseChar())
         var last = codes[first] ?: ' '
         for (c in s.drop(1)) {
             val code = codes[c] ?: ' '
