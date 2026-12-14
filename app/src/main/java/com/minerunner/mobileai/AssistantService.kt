@@ -63,8 +63,9 @@ class AssistantService : Service(), RecognitionListener {
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) {
-                tts?.language = Locale.US
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                tts?.let { engine ->
+                    configureVoice(engine)
+                    engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         speaking = true
                     }
@@ -129,6 +130,31 @@ class AssistantService : Service(), RecognitionListener {
                 startWakeMode()
             }
             handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun configureVoice(engine: TextToSpeech) {
+        try {
+            val voices = engine.voices ?: return
+            val english = voices.filter {
+                it.locale.language == "en" && !it.isNetworkConnectionRequired
+            }
+            val best = english
+                .sortedWith(
+                    compareByDescending<android.speech.tts.Voice> { it.locale.country == "US" }
+                        .thenByDescending { it.quality }
+                )
+                .firstOrNull()
+            if (best != null) {
+                engine.voice = best
+                Log.i(TAG, "Using voice ${best.name} (quality ${best.quality})")
+            }
+            engine.language = best?.locale ?: Locale.US
+            engine.setSpeechRate(0.95f)
+            engine.setPitch(1.0f)
+        } catch (e: Exception) {
+            Log.w(TAG, "Voice configuration failed", e)
+            engine.language = Locale.US
         }
     }
 

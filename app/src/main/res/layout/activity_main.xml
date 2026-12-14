@@ -90,6 +90,15 @@
         android:textColor="#666666"
         android:textSize="13sp" />
 
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#FFF7E0"
+        android:padding="10dp"
+        android:text="@string/voice_tip"
+        android:textColor="#7A5C00"
+        android:textSize="12sp" />
+
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"

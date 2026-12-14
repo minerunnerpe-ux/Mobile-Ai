@@ -13,6 +13,7 @@
     <string name="subtitle">100% offline · nothing leaves your phone</string>
     <string name="try_saying">After the beep, try saying:</string>
     <string name="examples">"what time is it?"\n"set a timer for 5 minutes"\n"remember my birthday is June 5"\n"call mom"\n"open calculator"\n"flashlight on"\n"tell me a joke"</string>
+    <string name="voice_tip">Voice sounds robotic? Install the free natural voice: Settings → General management → Text-to-speech → engine settings → Install voice data → English (US). One download, then fully offline.</string>
     <string name="name_label">Assistant name (wake word becomes \"hey …\")</string>
     <string name="name_hint">e.g. Kira</string>
     <string name="name_save">Save</string>
