@@ -48,7 +48,8 @@ object WebAnswer {
     private fun wiki(query: String): String? {
         return try {
             val title = URLEncoder.encode(query.trim().replace(' ', '_'), "UTF-8")
-            val body = get(URL("https://en.wikipedia.org/api/rest_v1/page/summary/$title"))
+            val wikiLang = if (query.any { it in '\u0600'..'\u06FF' }) "ar" else "en"
+            val body = get(URL("https://$wikiLang.wikipedia.org/api/rest_v1/page/summary/$title"))
             JSONObject(body).optString("extract").trim().takeIf { it.isNotEmpty() }
         } catch (e: Exception) {
             null

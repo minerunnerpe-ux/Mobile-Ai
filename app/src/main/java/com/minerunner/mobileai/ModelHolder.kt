@@ -11,21 +11,29 @@ object ModelHolder {
     var model: Model? = null
 
     @Volatile
+    var lang: String = "en"
+
+    @Volatile
     private var unpacking = false
 
     @Synchronized
-    fun unpack(context: Context, onReady: (Model) -> Unit, onError: (String) -> Unit) {
-        model?.let { onReady(it); return }
+    fun unpack(context: Context, lang: String, onReady: (Model) -> Unit, onError: (String) -> Unit) {
+        if (this.lang == lang) {
+            model?.let { onReady(it); return }
+        }
         if (unpacking) {
             onError("still-preparing")
             return
         }
         unpacking = true
-        File(context.filesDir, "model").deleteRecursively()
+        val asset = if (lang == "ar") "model-small-ar-0.3" else "model-small-en-us-0.15"
+        val dir = if (lang == "ar") "model-ar" else "model"
+        File(context.filesDir, dir).deleteRecursively()
         StorageService.unpack(
-            context, "model-small-en-us-0.15", "model",
+            context, asset, dir,
             { m: Model ->
                 model = m
+                this.lang = lang
                 unpacking = false
                 onReady(m)
             },
@@ -33,5 +41,14 @@ object ModelHolder {
                 unpacking = false
                 onError(e.message ?: "unknown error")
             })
+    }
+
+    @Synchronized
+    fun closeActive() {
+        try {
+            model?.close()
+        } catch (e: Exception) {
+        }
+        model = null
     }
 }

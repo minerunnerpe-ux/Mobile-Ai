@@ -38,6 +38,8 @@ class Brain(
         .getString("name", "Mobile AI") ?: "Mobile AI"
     private var torchOn = false
     private var cameraId: String? = null
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    var onLanguageSwitch: ((String) -> Unit)? = null
     private val timers = mutableMapOf<String, Runnable>()
     private val scheduled = mutableListOf<Runnable>()
     private val skills = SkillStore(context)
@@ -60,6 +62,33 @@ class Brain(
     fun handle(raw: String): String {
         val t = raw.trim().lowercase(Locale.US)
         if (t.isBlank()) return ""
+
+        val lang = when {
+            t.any { it in '\u0600'..'\u06FF' } -> "ar"
+            t.any { it.isLetter() } -> "en"
+            else -> prefs.getString("lang", "en") ?: "en"
+        }
+        if (lang != (prefs.getString("lang", "en") ?: "en")) {
+            prefs.edit().putString("lang", lang).apply()
+        }
+        if (lang == "ar") {
+            return handleArabic(raw.trim())
+        }
+
+        Regex("speak (?:in )?(arabic|english)|talk (?:in )?(arabic|english)")
+            .find(t)?.let {
+                val want = if ("arabic" in it.groupValues) "ar" else "en"
+                if (want == "ar") {
+                    if (lang != "ar") onLanguageSwitch?.invoke("ar")
+                    return "Done, from now on I talk Egyptian Arabic."
+                }
+                return if (lang == "en") {
+                    "I'm already talking English."
+                } else {
+                    onLanguageSwitch?.invoke("en")
+                    "Okay, back to English."
+                }
+            }
 
         val unknown = pendingLearn
         if (unknown != null && t != unknown && isActionCommand(t)) {
@@ -96,7 +125,12 @@ class Brain(
                 hour < 18 -> "Good afternoon"
                 else -> "Good evening"
             }
-            return "$part! $assistantName here. What do you need?"
+            val greetings = listOf(
+                "$part! $assistantName here. What do you need?",
+                "$part! How can I help?",
+                "Hey! $assistantName at your service."
+            )
+            return greetings[Random.nextInt(greetings.size)]
         }
         Regex("(?:your name is|call you|i'?ll call you) (.+)")
             .find(t)?.let {
@@ -170,7 +204,9 @@ class Brain(
                 return "That's ${format(pct * total / 100.0)}."
             }
         if (t.contains(Regex("what.*time|time is it|how late|time check|give me the time|the clock"))) {
-            return "It's ${SimpleDateFormat("h:mm a", Locale.US).format(Date())}."
+            val now = SimpleDateFormat("h:mm a", Locale.US).format(Date())
+            val variants = listOf("It's $now.", "$now right now.")
+            return variants[Random.nextInt(variants.size)]
         }
         if (t.contains(Regex("what.*date|today.s date|what day|which day|date today"))) {
             return "Today is ${SimpleDateFormat("EEEE, MMMM d", Locale.US).format(Date())}."
@@ -281,6 +317,14 @@ class Brain(
 
     private fun adjustVolume(direction: String): String {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (direction == "up" && current >= max) {
+            return "Volume's already at max."
+        }
+        if (direction == "down" && current <= 0) {
+            return "It's already silent."
+        }
         when (direction) {
             "up" -> audio.adjustStreamVolume(
                 AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
@@ -761,6 +805,250 @@ class Brain(
                 say(answer ?: "I looked everywhere but couldn't find an answer for that.")
             }
         }.start()
+    }
+
+    private fun handleArabic(raw: String): String {
+        val t = normalizeArabic(raw)
+        if (t.isBlank()) return ""
+
+        val unknown = pendingLearn
+        if (unknown != null && t != normalizeArabic(unknown) && isActionCommandAr(t)) {
+            pendingLearn = null
+            skills.put(unknown, raw.trim())
+        }
+
+        skills.recall(t)?.let { return handle(it) }
+
+        if (t.contains("انجليزي")) {
+            return if ((prefs.getString("lang", "en") ?: "en") == "en") {
+                "I'm already talking English."
+            } else {
+                onLanguageSwitch?.invoke("en")
+                "Okay, English it is."
+            }
+        }
+        if (t.contains("عربي")) {
+            return "أنا كلمك عربي أصلا. تحب أعمل ايك؟"
+        }
+
+        if (t.contains(Regex("ازيك|عامل ايه|اهلا|سلام|هاي|هلا|صباح الخير|مساء الخير"))) {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            return when {
+                t.contains("صباح الخير") -> "صباح النور! عاملة ايه؟"
+                t.contains("مساء الخير") -> "مساء النور! عاملة ايه؟"
+                hour < 12 -> "صباح الفل! أنا تمام الحمد لله، انت عامل ايه؟"
+                hour < 18 -> "نهارك سعيد! أنا تمام، انت عامل ايه؟"
+                else -> "مساء الفل! أنا تمام الحمد لله، انت عامل ايه؟"
+            }
+        }
+        if (t.contains(Regex("اسمك ايه|انت مين|مين انت"))) {
+            return "أنا $assistantName، مساعدك الشخصي اللي بيشتغل على موبايلك بس."
+        }
+        Regex("(?:اسمك|كنيك|ناديك) (.+)").find(t)?.let {
+            val name = it.groupValues[1].trim()
+            prefs.edit().putString("name", name).apply()
+            return "تحت أمرك يا $name."
+        }
+        if (t.contains(Regex("شكرا|متشكر|تسلم"))) {
+            return "العفو، دايما في خدمتك."
+        }
+        if (t.contains(Regex("بتعمل ايه|تعرف تعمل ايه|قدراتك|ايه اللي تعرف تعمله"))) {
+            return "أنا أعمل كل حاجة: أصحيك في الوقت، أفكرك بأي حاجة، أتكلم مع أي حد، أبعت رسايل، أفتح أي برنامج، " +
+                "أنور الكشاف، أصور، أشغل أغاني، أظبط الصوت، أحسب، أحول وحدات، أجاوب على أي سؤال، " +
+                "وأتعلم أي حاجة جديدة انت تعلمني إياها. قول: اتعلم ان كذا يعني كذا."
+        }
+        if (t.contains(Regex("كام مهارة|مهاراتك"))) {
+            return "أنا حافظ ${skills.count()} مهارة انت علمني إياها."
+        }
+        if (t.contains(Regex("الساعة كام|ساعة كام|الوقت كام|كام الساعة"))) {
+            return "الساعة دلوقتي ${SimpleDateFormat("h:mm a", Locale.US).format(Date())}."
+        }
+        if (t.contains(Regex("النهارده كام|التاريخ|النهارده ايه|كام اليوم|انهرده كام"))) {
+            return "النهارده ${SimpleDateFormat("EEEE، MMMM d", Locale("ar")).format(Date())}."
+        }
+        if (t.contains(Regex("البطاريه|الشحن كام|البطار\S*"))) {
+            return arBattery()
+        }
+        Regex("(?:حط|ضبط|اظبط) (?:تايمر|استوب واتش)? ?(?:ل)? ?(\d+) ?(دقيقة|دقايق|ثانية|ثواني|ساعة|ساعات)")
+            .find(t)?.let {
+                var seconds = it.groupValues[1].toLong() * unitSeconds(it.groupValues[2])
+                val label = "timer-${System.nanoTime()}"
+                val task = Runnable {
+                    timers.remove(label)
+                    notifyNow("Timer", "خلص الوقت!")
+                    say("خلص الوقت!")
+                }
+                timers[label] = task
+                handler.postDelayed(task, seconds * 1000L)
+                return ""
+            }
+        Regex("(?:صحيني|حط منبه|ضبط منبه|ظبط منبه)(?: الساعة)? (\d{1,2})(?::(\d{2}))? ?(ص|م|صباحا|مساء)?(?!\\s*(?:دقيقة|دقايق|ثانية|ثواني|ساعة|ساعات))")
+            .find(t)?.let {
+                val (h, mn) = parseClockAr(it.groupValues[1], it.groupValues[2], it.groupValues[3])
+                return scheduleAtNext(h, mn, "منبه", "قوم يا نايم!", "المنبه! قوم.")
+            }
+        Regex("فكرني (?:ب)?(.+?) (?:الساعة|في الساعة) (\d{1,2})(?::(\d{2}))? ?(ص|م|صباحا|مساء)?")
+            .find(t)?.let {
+                val what = it.groupValues[1].trim()
+                val cal = parseClockAr(it.groupValues[2], it.groupValues[3], it.groupValues[4])
+                return scheduleAtNext(cal.first, cal.second, "فكرني", what, "فكرتك: $what")
+            }
+        Regex("فكرني (?:ب)?(.+?) بعد (\d+) (دقيقة|دقايق|ثانية|ثواني|ساعة|ساعات)")
+            .find(t)?.let {
+                val what = it.groupValues[1].trim()
+                val seconds = it.groupValues[2].toLong() * unitSeconds(it.groupValues[3])
+                val task = Runnable {
+                    notifyNow("فكرني", what)
+                    say("فكرتك: $what")
+                }
+                handler.postDelayed(task, seconds * 1000L)
+                return ""
+            }
+        if (t.contains("انسى")) {
+            val what = t.replace(Regex("انسى (?:ان )?"), "").trim()
+            skills.remove(what)
+            memory.forget(what)
+            return ""
+        }
+        Regex("اتعلم ان (.+?) يعني (.+)").find(t)?.let {
+            skills.put(it.groupValues[1], it.groupValues[2])
+            return handle(it.groupValues[2])
+        }
+        Regex("(?:افتكر|فكر) ان (.+?) (?:هو|هي) (.+)").find(t)?.let {
+            memory.put(it.groupValues[1], it.groupValues[2])
+            return ""
+        }
+        if (t.contains(Regex("الملاحظات|ملاحظاتي"))) {
+            val all = notes.read()
+            return if (all.isEmpty()) {
+                "مفيش ملاحظات لحد دلوقتي."
+            } else {
+                "آخر ملاحظاتك: " + all.takeLast(3).joinToString("؛ ")
+            }
+        }
+        Regex("(?:اكتب ملاحظة|سجل ان) (.+)").find(t)?.let {
+            notes.add(it.groupValues[1])
+            return ""
+        }
+        if (t.contains(Regex("نكتة|ضحكني|هزر|قول نكتة"))) {
+            return arJokes[Random.nextInt(arJokes.size)]
+        }
+        if (t.contains(Regex("معلومة|حكاية حلوة|قول حاجة"))) {
+            return arFacts[Random.nextInt(arFacts.size)]
+        }
+        if (t.contains(Regex("الطقس|الجو"))) {
+            backgroundSearch(raw.trim())
+            return ""
+        }
+        Regex("(?:^| )(?:افتح|شغل) (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
+        Regex("(?:^| )(?:اتصل ب|اتصل|كلم) (.+)").find(t)?.let { return startCall(it.groupValues[1].trim()) }
+        Regex("(?:ابعت|بعت) (?:رسالة ل)?(.+?) (?:يقول|ان) (.+)").find(t)?.let {
+            return textMessage(it.groupValues[1].trim(), it.groupValues[2].trim())
+        }
+        Regex("(?:دور علي|دور على|ابحث عن|دور|ابحث) (.+)").find(t)?.let {
+            backgroundSearch(it.groupValues[1].trim())
+            return ""
+        }
+        if (t.contains("اطفي النور")) return toggleTorch(false)
+        if (t.contains(Regex("ولع النور|شعل النور|الفانل|الكشاف"))) return toggleTorch(null)
+        if (t.contains(Regex("اعلي صوت|صوت اعلي|علل الصوت|زود الصوت"))) return adjustVolumeAr("up")
+        if (t.contains(Regex("قلل الصوت|صوت اقل|واطي الصوت|وطي الصوت"))) return adjustVolumeAr("down")
+        if (t.contains(Regex("اسكت الصوت|سكت الصوت|اطفي الصوت"))) return adjustVolumeAr("mute")
+        if (t.contains(Regex("شغل موسيقي|شغل اغاني|حط موسيقي|شغل مزيكة"))) {
+            return openCategory(Intent.CATEGORY_APP_MUSIC, "music")
+        }
+        if (t.contains(Regex("صور|افتح الكاميرا|الكاميرا"))) {
+            return openAction("android.media.action.STILL_IMAGE_CAMERA", "camera")
+        }
+        if (t.contains(Regex("\\d"))) {
+            val expr = t.replace("زائد", "+").replace("ناقص", "-")
+                .replace(Regex(" في |×"), "*").replace(Regex("قسمة| علي "), "/")
+            tryMath("calculate " + expr)?.let { return it }
+            tryConvert(expr)?.let { return it }
+        }
+        if (Regex("^(?:مين|ايه|ليه|ازاي|فين|امتى|هل|كيف|ليه |من قال|هو ايه)")
+                .containsMatchIn(t.trim())
+        ) {
+            backgroundSearch(raw.trim())
+            return ""
+        }
+        pendingLearn = t
+        return arClarifications[Random.nextInt(arClarifications.size)]
+    }
+
+    private val arClarifications = listOf(
+        "تحب أضبط منبه، أفكرك بحاجة، ولا أفتح برنامج؟",
+        "ممكن توضحلي: منبه، فكرني، ولا ملاحظة؟",
+        "قولي أكتر: أظبطلك حاجة ولا أفتحلك حاجة؟"
+    )
+
+    private val arJokes = listOf(
+        "مرة واحد حط منبه الساعة خمس الصبح عشان يقوم بدري، المنبه قام هو نام.",
+        "سألوا واحد: لو عندك عشر جنيهات واخوك طلب منك خمسة، كام هيفضل معاك؟ قال: عشرة، أخويا عمره ما هيديني.",
+        "اتنين مشيوا في الصحرا، واحد قال: إحنا ضايعين؟ قال الآخر: لأ، إحنا واصلين بس مش عارفين لفين.",
+        "مرة واحد اشترى ببغاء غالي عشان يتكلم، بعد أسبوع سألوه: بيتكلم؟ قال: لأ، بس الندم عليا بيتكلم.",
+        "سألوا واحد: إيه رأيك في الزحمة؟ قال: أحلى حاجة فيها إني بقى عندي وقت أسمع الراديو وأنا واقف."
+    )
+
+    private val arFacts = listOf(
+        "قلب الجمبري بيضرب في راسه.",
+        "العسل عمره ما بيبوظ، لقوا عسل عمره تلات آلاف سنة لسه كويس.",
+        "الأخطبوط عنده تلات قلوب.",
+        "الموبايل اللي في إيدك ده أقوى من الكمبيوتر اللي وصّل الإنسان القمر.",
+        "القروش كانت موجودة على الأرض قبل الشجر.",
+        "اليوم على كوكب فينوس أطول من السنة كلها عليه."
+    )
+
+    private fun adjustVolumeAr(direction: String): String {
+        val reply = adjustVolume(direction)
+        return reply
+    }
+
+    private fun arBattery(): String {
+        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val pct = if (level >= 0 && scale > 0) level * 100 / scale else 0
+        val charging = intent?.getIntExtra(
+            BatteryManager.EXTRA_STATUS, -1
+        ) == BatteryManager.BATTERY_STATUS_CHARGING
+        return if (charging) {
+            "البطارية $pct في المية وعلي الشحن الحين."
+        } else {
+            "البطارية $pct في المية."
+        }
+    }
+
+    private fun parseClockAr(hour: String, minute: String, meridiem: String): Pair<Int, Int> {
+        var h = hour.toInt()
+        val mn = minute.toIntOrNull() ?: 0
+        val mer = meridiem
+        when {
+            mer == "م" && h < 12 -> h += 12
+            (mer == "ص" || mer == "صباحا") && h == 12 -> h = 0
+        }
+        return Pair(h, mn)
+    }
+
+    private fun normalizeArabic(s: String): String {
+        val sb = StringBuilder()
+        for (c in s.lowercase(Locale.US)) {
+            when {
+                c in '\u064B'..'\u0652' || c == '\u0640' -> Unit
+                c == 'أ' || c == 'إ' || c == 'آ' -> sb.append('ا')
+                c == 'ى' -> sb.append('ي')
+                c == 'ة' -> sb.append('ه')
+                c in '\u0660'..'\u0669' -> sb.append(c - '\u0660' + '0')
+                c in '\u06F0'..'\u06F9' -> sb.append(c - '\u06F0' + '0')
+                else -> sb.append(c)
+            }
+        }
+        return sb.toString().trim()
+    }
+
+    private fun isActionCommandAr(t: String): Boolean {
+        return Regex("^(افتح|شغل|كلم|اتصل|ابعت|بعت|ضبط|حط|ظبط|فكرني|ولع|اطفي|اكتب|سجل|دور|ابحث|اتعلم|انسى|صور|صوت)")
+            .containsMatchIn(t.trim())
     }
 
     companion object {

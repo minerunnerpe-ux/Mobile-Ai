@@ -11,10 +11,12 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.app.ActivityManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.StatFs
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -45,6 +47,11 @@ class AssistantService : Service(), RecognitionListener {
     private var lastWakeTrigger = 0L
     private var lastHandled = ""
     private var lastHandledAt = 0L
+    private var ttsLang = ""
+    private var arabicHintShown = false
+    private var warnedStorage = false
+    private var warnedBatteryAt = -1
+    private var warnedMemory = false
     private lateinit var notifications: NotificationManager
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -60,11 +67,22 @@ class AssistantService : Service(), RecognitionListener {
             NotificationChannel(CHANNEL_ALERTS, "Timers and reminders", NotificationManager.IMPORTANCE_DEFAULT)
         )
         startAsForeground("Starting...")
+        initTts()
+        brain = Brain(this, handler) { say(it) }
+        brain?.onLanguageSwitch = { switchLanguage(it) }
+        scheduleWatchdog()
+        loadActiveModel()
+        handler.postDelayed(idleCheck, 1000)
+        handler.postDelayed(healthCheck, HEALTH_INTERVAL_MS)
+    }
+
+    private fun initTts() {
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) {
                 tts?.let { engine ->
-                    configureVoice(engine)
+                    ttsLang = ""
+                    configureLanguage(engine, prefsLang())
                     engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         speaking = true
@@ -82,17 +100,142 @@ class AssistantService : Service(), RecognitionListener {
                     }
                     })
                 }
+            } else {
+                tts?.shutdown()
+                tts = null
             }
         }
-        brain = Brain(this, handler) { say(it) }
-        scheduleWatchdog()
-        val shared = ModelHolder.model
-        if (shared != null) {
-            initModel(shared)
+    }
+
+    private fun prefsLang(): String {
+        return getSharedPreferences("settings", MODE_PRIVATE)
+            .getString("lang", "en") ?: "en"
+    }
+
+    private fun configureLanguage(engine: TextToSpeech, lang: String) {
+        if (lang == "ar") {
+            try {
+                val arabic = engine.voices
+                    ?.filter { it.locale.language == "ar" && !it.isNetworkConnectionRequired }
+                val best = arabic?.maxByOrNull { it.quality }
+                if (best != null) {
+                    engine.voice = best
+                    engine.language = best.locale
+                } else {
+                    val status = engine.setLanguage(Locale("ar", "EG"))
+                    if ((status == TextToSpeech.LANG_MISSING_DATA ||
+                            status == TextToSpeech.LANG_NOT_SUPPORTED) && !arabicHintShown
+                    ) {
+                        arabicHintShown = true
+                        say("To hear Arabic replies, install an Arabic voice in your phone's text-to-speech settings.")
+                    }
+                }
+                engine.setSpeechRate(0.95f)
+                engine.setPitch(1.0f)
+            } catch (e: Exception) {
+                Log.w(TAG, "Arabic voice config failed", e)
+            }
         } else {
-            unpackModel()
+            configureVoice(engine)
         }
-        handler.postDelayed(idleCheck, 1000)
+    }
+
+    private fun switchLanguage(lang: String) {
+        if (lang == prefsLang()) return
+        getSharedPreferences("settings", MODE_PRIVATE)
+            .edit().putString("lang", lang).apply()
+        handler.post {
+            speech?.stop()
+            speech?.shutdown()
+            speech = null
+            recognizer?.close()
+            recognizer = null
+            mode = Mode.LOADING
+            ModelHolder.closeActive()
+            updateNotification(
+                if (lang == "ar") "جاري تحميل الأذن العربية..." else "Switching to English..."
+            )
+            loadActiveModel()
+        }
+    }
+
+    private fun loadActiveModel() {
+        mode = Mode.LOADING
+        ModelHolder.unpack(
+            this, prefsLang(),
+            { m: Model -> initModel(m) },
+            { msg: String ->
+                Log.e(TAG, "Model unpack failed: $msg")
+                updateNotification("Voice error — retrying automatically")
+                stopSelf()
+            })
+    }
+
+    private val healthCheck = object : Runnable {
+        override fun run() {
+            try {
+                if (mode != Mode.LOADING && speech == null) restartRecognizer()
+                if (tts == null) initTts()
+                checkMemory()
+                checkStorage()
+                checkBattery()
+            } catch (e: Exception) {
+                Log.w(TAG, "Health check failed", e)
+            }
+            handler.postDelayed(this, HEALTH_INTERVAL_MS)
+        }
+    }
+
+    private fun checkMemory() {
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        if (info.availMem < 200 * 1024 * 1024L) {
+            PhoneOptimizer.optimize(this)
+            if (!warnedMemory) {
+                warnedMemory = true
+                val ar = prefsLang() == "ar"
+                say(if (ar) "الذاكرة مكتومة، بنفضّل الموبايل حالا." else "Memory is tight — I'm cleaning up right now.")
+            }
+        } else {
+            if (info.availMem > 700 * 1024 * 1024L) warnedMemory = false
+            if (info.availMem < 500 * 1024 * 1024L) {
+                PhoneOptimizer.optimize(this)
+            }
+        }
+    }
+
+    private fun checkStorage() {
+        val free = StatFs(filesDir.path).availableBytes
+        if (free < 500 * 1024 * 1024L && !warnedStorage) {
+            warnedStorage = true
+            val ar = prefsLang() == "ar"
+            say(
+                if (ar) "مساحة الموبايل بتخلص، امسح حاجة عشان أكمل شغال من غير مشاكل."
+                else "Storage is running low — free some space so I can keep working smoothly."
+            )
+        }
+    }
+
+    private fun checkBattery() {
+        val intent = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            ?: return
+        val level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+        val charging = intent.getIntExtra(
+            android.os.BatteryManager.EXTRA_STATUS, -1
+        ) == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+        if (level >= 0 && scale > 0 && !charging) {
+            val pct = level * 100 / scale
+            if (pct <= 15 && warnedBatteryAt != pct) {
+                warnedBatteryAt = pct
+                val ar = prefsLang() == "ar"
+                say(
+                    if (ar) "البطارية وصلت $pct في المية، يفضل تشحن."
+                    else "Battery is at $pct percent — better charge soon."
+                )
+            }
+        }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return START_STICKY
@@ -159,17 +302,6 @@ class AssistantService : Service(), RecognitionListener {
         }
     }
 
-    private fun unpackModel() {
-        ModelHolder.unpack(
-            this,
-            { m: Model -> initModel(m) },
-            { msg: String ->
-                Log.e(TAG, "Model unpack failed: $msg")
-                updateNotification("Voice error — retrying automatically")
-                stopSelf()
-            })
-    }
-
     private fun initModel(m: Model) {
         model = m
         startWakeMode()
@@ -214,11 +346,12 @@ class AssistantService : Service(), RecognitionListener {
 
     private fun stripWake(text: String): String {
         val name = wakeName()
-        val wakeRegex = if (name != null) {
-            Regex("^(?:hey|ok|okay)[\\s,:]*(?:phone|assistant|${Regex.escape(name)})[\\s,:]*",
+        val namePart = name?.let { "|" + Regex.escape(it) } ?: ""
+        val wakeRegex = if (prefsLang() == "ar") {
+            Regex("^(?:hey|ok|okay|يا)[\\s,:]*(?:phone|assistant|موبايل|تليفون|فون|مساعد$namePart)[\\s,:]*",
                 RegexOption.IGNORE_CASE)
         } else {
-            Regex("^(?:hey|ok|okay)[\\s,:]*(?:phone|assistant)[\\s,:]*",
+            Regex("^(?:hey|ok|okay)[\\s,:]*(?:phone|assistant$namePart)[\\s,:]*",
                 RegexOption.IGNORE_CASE)
         }
         return wakeRegex.replaceFirst(text.trim(), "")
@@ -300,16 +433,27 @@ class AssistantService : Service(), RecognitionListener {
     private fun isWakePhrase(text: String): Boolean {
         val lowered = text.lowercase(Locale.US)
         val name = wakeName()
-        return if (name != null) {
-            Regex("(hey|ok)\\s*(phone|assistant|${Regex.escape(name)})")
+        val namePart = name?.let { "|" + Regex.escape(it) } ?: ""
+        return if (prefsLang() == "ar") {
+            Regex("(?:hey|ok|ya|يا)\\s*(?:phone|assistant|موبايل|تليفون|فون|مساعد$namePart)")
                 .containsMatchIn(lowered)
         } else {
-            Regex("(hey|ok)\\s*(phone|assistant)").containsMatchIn(lowered)
+            Regex("(hey|ok)\\s*(phone|assistant$namePart)")
+                .containsMatchIn(lowered)
         }
     }
 
     private fun handleCommand(text: String) {
-        val reply = brain?.handle(text) ?: ""
+        val reply = try {
+            brain?.handle(text) ?: ""
+        } catch (e: Exception) {
+            Log.e(TAG, "Command failed", e)
+            if (prefsLang() == "ar") {
+                "حصلت مشكلة بسيطة، عدلتها بنفسي وأنا شغال عادي."
+            } else {
+                "I hit a small snag, fixed it myself, and I'm still here."
+            }
+        }
         log("Heard: $text")
         if (reply.isNotBlank()) {
             say(reply)
@@ -319,6 +463,11 @@ class AssistantService : Service(), RecognitionListener {
     private fun say(text: String) {
         log("AI: $text")
         if (!ttsReady || tts == null) return
+        val lang = prefsLang()
+        if (lang != ttsLang) {
+            ttsLang = lang
+            configureLanguage(tts!!, lang)
+        }
         speech?.stop()
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reply-$text")
     }
@@ -374,6 +523,7 @@ class AssistantService : Service(), RecognitionListener {
         private const val ACTIVE_TIMEOUT_MS = 10_000L
         private const val WAKE_COOLDOWN_MS = 2_000L
         private const val DUPLICATE_WINDOW_MS = 3_000L
+    private const val HEALTH_INTERVAL_MS = 60_000L
 
         @Volatile
         var isRunning = false

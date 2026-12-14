@@ -75,8 +75,51 @@ val downloadVoskModel by tasks.registering {
     }
 }
 
+val arabicModelUrl = "https://github.com/slaviboy/VideoSubtitles-speech-models/releases/download/vosk-ar-v1/vosk-model-small-ar-0.3.zip"
+val arabicModelAssetDir = file("src/main/assets/model-small-ar-0.3")
+
+val downloadVoskArabicModel by tasks.registering {
+    outputs.dir(arabicModelAssetDir)
+    doLast {
+        if (arabicModelAssetDir.resolve("am").exists()) {
+            println("Arabic Vosk model already present, skipping download.")
+            return@doLast
+        }
+        val zipFile = layout.buildDirectory.file("vosk-model-ar.zip").get().asFile
+        println("Downloading Arabic Vosk voice model (~104 MB), one-time...")
+        zipFile.parentFile.mkdirs()
+        URL(arabicModelUrl).openStream().use { input ->
+            zipFile.outputStream().use { input.copyTo(it) }
+        }
+        arabicModelAssetDir.mkdirs()
+        ZipFile(zipFile).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (entry.isDirectory) continue
+                val relative = entry.name.substringAfter("vosk-model-small-ar-0.3/")
+                if (relative.isBlank()) continue
+                val outFile = arabicModelAssetDir.resolve(relative)
+                outFile.parentFile.mkdirs()
+                zip.getInputStream(entry).use { input ->
+                    outFile.outputStream().use { input.copyTo(it) }
+                }
+            }
+        }
+        val uuidFile = arabicModelAssetDir.resolve("uuid")
+        if (!uuidFile.exists()) {
+            uuidFile.writeText(UUID.randomUUID().toString())
+            println("Generated missing arabic model uuid file.")
+        }
+        println("Arabic model assets: " + arabicModelAssetDir.listFiles()?.joinToString(", ") { it.name })
+        zipFile.delete()
+        println("Arabic Vosk model bundled into app assets.")
+    }
+}
+
 tasks.matching { it.name == "preBuild" }.configureEach {
     dependsOn(downloadVoskModel)
+    dependsOn(downloadVoskArabicModel)
 }
 
 dependencies {

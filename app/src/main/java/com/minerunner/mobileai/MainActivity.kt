@@ -113,8 +113,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         status.text = getString(R.string.unpacking)
+        val lang = getSharedPreferences("settings", MODE_PRIVATE)
+            .getString("lang", "en") ?: "en"
         ModelHolder.unpack(
-            this,
+            this, lang,
             { _ -> onModelReady() },
             { msg ->
                 if (msg == "still-preparing") {

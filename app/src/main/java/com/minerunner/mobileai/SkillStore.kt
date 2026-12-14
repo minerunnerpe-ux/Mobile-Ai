@@ -72,7 +72,7 @@ class SkillStore(context: Context) {
 
     private fun normalize(s: String): String {
         return s.trim().lowercase(Locale.US)
-            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("[^a-z0-9\\u0600-\\u06FF ]"), " ")
             .replace(Regex(" +"), " ")
             .trim()
     }
