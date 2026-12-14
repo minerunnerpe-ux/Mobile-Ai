@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -26,6 +27,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toggle: Button
     private lateinit var nameInput: EditText
     private lateinit var saveName: Button
+    private lateinit var help: Button
     private var running = false
 
     private val logReceiver = object : BroadcastReceiver() {
@@ -45,6 +47,8 @@ class MainActivity : AppCompatActivity() {
         toggle.setOnClickListener {
             if (running) stopAssistant() else startAssistant()
         }
+        help = findViewById(R.id.help)
+        help.setOnClickListener { showHelp() }
         nameInput = findViewById(R.id.nameInput)
         saveName = findViewById(R.id.saveName)
         nameInput.setText(prefs().getString(MainActivity.KEY_NAME, ""))
@@ -74,6 +78,55 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         unregisterReceiver(logReceiver)
+    }
+
+    private fun showHelp() {
+        val text = """
+            HOW TO USE — طريقة الاستخدام
+
+            1) Press START and allow everything it asks (microphone, phone, contacts, SMS, notifications, battery optimization, display over other apps). After that he runs forever by himself — you never need to open this app again.
+
+            2) Say the wake word: "hey <assistant name>" (default: hey phone). In Arabic mode: "يا موبايل".
+
+            3) After the beep, say your command.
+
+            COMMANDS (English):
+            - What time is it? / What's the date?
+            - Call mama / Text mama saying I am coming
+            - Set a timer for 5 minutes / Wake me up at 7 am / Remind me to eat at 2 pm
+            - Open WhatsApp / Play music / Pause music / Next song / Previous song
+            - Turn on wifi / Turn on bluetooth / Open battery settings / Display settings / Storage settings / Date and time settings
+            - Alarm volume up / Ring volume down
+            - Turn on the flashlight / Louder / Quieter / Mute
+            - What's 25 celsius in fahrenheit? / What's 15% of 80? / 10 km to miles
+            - Search who invented the phone (he answers out loud, no screen)
+            - Remember that my wifi password is 12345 ... then: What's my wifi password?
+            - Learn that pizza time means set a timer for 30 minutes
+            - Speak arabic / Speak english
+
+            الأوامر (عربي):
+            - الساعة كام؟ / النهارده كام؟
+            - كلم ماما / ابعت ماما يقول اني جاي
+            - حط تايمر 5 دقايق / صحيني الساعة 7 / فكرني بدوا الدوا الساعة 9
+            - افتح واتساب / شغل موسيقي / اقفل الأغنية / اللي بعدها / اللي قبلها
+            - شغل الواي فاي / افتح البلوتوث / اعدادات الشاشه / اعدادات التخزين / اعدادات التاريخ
+            - صوت المنبه اعلي / صوت الرنين اقل
+            - ولع النور / اعلي صوت / قلل الصوت / اسكت الصوت
+            - اتعلم ان وقت البيتزا يعني حط تايمر 30 دقيقة
+            - انسى وقت البيتزا (لينسي حاجة اتعلملك)
+            - اتكلم انجليزي للتحويل للإنجليزي
+
+            GOOD TO KNOW:
+            - Everything works offline, except questions he answers out loud (those need internet).
+            - He cleans the phone in the background and warns you about battery and storage.
+            - If he ever stops: open the app once, press START, and he stays alive again.
+            - If his Arabic voice sounds off: Settings > General management > Text-to-speech > Install voice data > Arabic.
+        """.trimIndent()
+        AlertDialog.Builder(this)
+            .setTitle("How to use — طريقة الاستخدام")
+            .setMessage(text)
+            .setPositiveButton("Got it — تمام", null)
+            .show()
     }
 
     private fun requestPermissions() {

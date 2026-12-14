@@ -21,6 +21,7 @@ import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import android.util.Log
+import android.view.KeyEvent
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -59,7 +60,19 @@ class Brain(
         handler.postDelayed(optimizer, OPTIMIZE_INTERVAL_MS)
     }
 
+    private var depth = 0
+
     fun handle(raw: String): String {
+        if (depth >= 4) return ""
+        depth++
+        try {
+            return handleInner(raw)
+        } finally {
+            depth--
+        }
+    }
+
+    private fun handleInner(raw: String): String {
         val t = raw.trim().lowercase(Locale.US)
         if (t.isBlank()) return ""
 
@@ -156,7 +169,8 @@ class Brain(
             return "I can tell time and date, call and text people, set alarms, timers " +
                 "and reminders, remember facts, take notes, convert units, control " +
                 "the volume, open apps, use the flashlight, take photos, play music, " +
-                "report the battery, do math, answer questions, tell jokes, share fun " +
+                "report the battery, control music playback, open wifi, bluetooth and " +
+                "settings pages, do math, answer questions, tell jokes, share fun " +
                 "facts, and learn new tricks. Teach me by saying: learn that pizza time " +
                 "means set a timer for 30 minutes."
         }
@@ -261,6 +275,45 @@ class Brain(
         if (t.contains(Regex("\\bmute\\b"))) {
             return adjustVolume("mute")
         }
+        if (t.contains(Regex("\\b(pause|resume) (the )?(music|song|video)|play pause"))) {
+            return mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        }
+        if (t.contains(Regex("\\b(next|skip) (song|track)"))) {
+            return mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
+        if (t.contains(Regex("\\bprevious (song|track)|go back a song"))) {
+            return mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
+        if (t.contains(Regex("\\b(turn on|turn off|open) (the )?wi-?fi\\b"))) {
+            return showPanel(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIFI_SETTINGS)
+        }
+        if (t.contains(Regex("\\b(turn on|turn off|open) (the )?bluetooth\\b"))) {
+            return showPanel(Settings.Panel.ACTION_BLUETOOTH, Settings.ACTION_BLUETOOTH_SETTINGS)
+        }
+        if (t.contains("battery settings") || t.contains("battery saver")) {
+            return openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+        }
+        if (t.contains("display settings") || t.contains("brightness settings")) {
+            return openSettings(Settings.ACTION_DISPLAY_SETTINGS)
+        }
+        if (t.contains("storage settings")) {
+            return openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+        }
+        if (t.contains("date and time settings") || t.contains("time settings")) {
+            return openSettings(Settings.ACTION_DATE_SETTINGS)
+        }
+        if (t.contains("alarm volume")) {
+            return adjustVolume(
+                if (t.contains("down") || t.contains("lower")) "down" else "up",
+                AudioManager.STREAM_ALARM
+            )
+        }
+        if (t.contains("ring volume") || t.contains("ringer")) {
+            return adjustVolume(
+                if (t.contains("down") || t.contains("lower")) "down" else "up",
+                AudioManager.STREAM_RING
+            )
+        }
         if (t.contains(Regex("play (some )?music|play a song"))) {
             return openCategory(Intent.CATEGORY_APP_MUSIC, "music")
         }
@@ -315,10 +368,10 @@ class Brain(
         "Give me a bit more: should I remind you, note it, or open something?"
     )
 
-    private fun adjustVolume(direction: String): String {
+    private fun adjustVolume(direction: String, stream: Int = AudioManager.STREAM_MUSIC): String {
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val current = audio.getStreamVolume(stream)
+        val max = audio.getStreamMaxVolume(stream)
         if (direction == "up" && current >= max) {
             return "Volume's already at max."
         }
@@ -326,14 +379,29 @@ class Brain(
             return "It's already silent."
         }
         when (direction) {
-            "up" -> audio.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
-            "down" -> audio.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0)
-            else -> audio.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+            "up" -> audio.adjustStreamVolume(stream, AudioManager.ADJUST_RAISE, 0)
+            "down" -> audio.adjustStreamVolume(stream, AudioManager.ADJUST_LOWER, 0)
+            else -> audio.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
         }
         return ""
+    }
+
+    private fun mediaKey(code: Int): String {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        return ""
+    }
+
+    private fun showPanel(panel: String, fallback: String): String {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val intent = Intent(panel).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (intent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(intent)
+                return ""
+            }
+        }
+        return openSettings(fallback)
     }
 
     private fun openCategory(category: String, label: String): String {
@@ -939,6 +1007,45 @@ class Brain(
         if (t.contains(Regex("الطقس|الجو"))) {
             backgroundSearch(raw.trim())
             return ""
+        }
+        if (t.contains(Regex("اقفل الاغنيه|وقفي الاغاني|واقف الاغاني|اقفل الموسيقى|وقفي الموسيقى|شغل واقف الاغاني"))) {
+            return mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        }
+        if (t.contains(Regex("اللي بعدها|اللي بعده|شغل اللي بعدها|التاليه"))) {
+            return mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
+        if (t.contains(Regex("اللي قبلها|اللي فاتت|اللي قبل كده"))) {
+            return mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
+        if (t.contains("الواي فاي") || t.contains("واي فاي")) {
+            return showPanel(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIFI_SETTINGS)
+        }
+        if (t.contains("بلوتوث")) {
+            return showPanel(Settings.Panel.ACTION_BLUETOOTH, Settings.ACTION_BLUETOOTH_SETTINGS)
+        }
+        if (t.contains(Regex("وضع التوفير|توفير الطاقه|توفير الطاقة"))) {
+            return openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+        }
+        if (t.contains(Regex("اعدادات الشاشه|السطوع"))) {
+            return openSettings(Settings.ACTION_DISPLAY_SETTINGS)
+        }
+        if (t.contains(Regex("اعدادات التخزين|مساحة التخزين"))) {
+            return openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+        }
+        if (t.contains(Regex("اعدادات التاريخ|التاريخ والوقت"))) {
+            return openSettings(Settings.ACTION_DATE_SETTINGS)
+        }
+        if (t.contains("صوت المنبه")) {
+            return adjustVolume(
+                if (t.contains(Regex("اقل|واطي|وطي|نزل"))) "down" else "up",
+                AudioManager.STREAM_ALARM
+            )
+        }
+        if (t.contains("صوت الرنين")) {
+            return adjustVolume(
+                if (t.contains(Regex("اقل|واطي|وطي|نزل"))) "down" else "up",
+                AudioManager.STREAM_RING
+            )
         }
         Regex("(?:^| )(?:افتح|شغل) (.+)").find(t)?.let { return openApp(it.groupValues[1]) }
         Regex("(?:^| )(?:اتصل ب|اتصل|كلم) (.+)").find(t)?.let { return startCall(it.groupValues[1].trim()) }

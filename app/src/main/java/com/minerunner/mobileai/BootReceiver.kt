@@ -9,7 +9,10 @@ class BootReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, AssistantService.ACTION_WATCHDOG -> {
                 if (!AssistantService.isRunning) {
-                    context.startForegroundService(Intent(context, AssistantService::class.java))
+                    try {
+                        context.startForegroundService(Intent(context, AssistantService::class.java))
+                    } catch (e: Exception) {
+                    }
                 }
             }
         }

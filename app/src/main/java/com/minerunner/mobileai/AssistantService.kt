@@ -47,6 +47,8 @@ class AssistantService : Service(), RecognitionListener {
     private var lastWakeTrigger = 0L
     private var lastHandled = ""
     private var lastHandledAt = 0L
+    private var foregroundStarted = false
+    private var fgRetries = 0
     private var ttsLang = ""
     private var arabicHintShown = false
     private var warnedStorage = false
@@ -59,6 +61,21 @@ class AssistantService : Service(), RecognitionListener {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        CrashGuard.install(applicationContext) {
+            handler.post {
+                try {
+                    speech?.stop()
+                    speech?.shutdown()
+                    speech = null
+                    recognizer?.close()
+                    recognizer = null
+                    if (mode != Mode.LOADING) startWakeMode()
+                    if (tts == null) initTts()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Recovery failed", e)
+                }
+            }
+        }
         notifications = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         notifications.createNotificationChannel(
             NotificationChannel(CHANNEL_STATUS, "Assistant status", NotificationManager.IMPORTANCE_LOW)
@@ -151,11 +168,18 @@ class AssistantService : Service(), RecognitionListener {
             recognizer?.close()
             recognizer = null
             mode = Mode.LOADING
-            ModelHolder.closeActive()
             updateNotification(
                 if (lang == "ar") "جاري تحميل الأذن العربية..." else "Switching to English..."
             )
-            loadActiveModel()
+            handler.postDelayed({
+                try {
+                    ModelHolder.closeActive()
+                    loadActiveModel()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Language switch failed", e)
+                    loadActiveModel()
+                }
+            }, 500)
         }
     }
 
@@ -238,7 +262,21 @@ class AssistantService : Service(), RecognitionListener {
         }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!foregroundStarted) {
+            startAsForeground("Starting...")
+        }
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (isRunning) {
+            try {
+                startForegroundService(Intent(this, AssistantService::class.java))
+            } catch (e: Exception) {
+                Log.w(TAG, "Restart after task removal failed", e)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -385,11 +423,20 @@ class AssistantService : Service(), RecognitionListener {
     }
 
     override fun onPartialResult(hypothesis: String) {
-        val text = extractText(hypothesis, "partial")
+        val text = try {
+            extractText(hypothesis, "partial")
+        } catch (e: Exception) {
+            Log.w(TAG, "partial parse failed", e)
+            return
+        }
+        try {
         when (mode) {
             Mode.WAKE -> if (isWakePhrase(text)) enterActiveMode(text, fromFinal = false)
             Mode.ACTIVE -> lastActivity = SystemClock.elapsedRealtime()
             Mode.LOADING -> Unit
+        }
+        } catch (e: Exception) {
+            Log.w(TAG, "partial handling failed", e)
         }
     }
 
@@ -491,13 +538,25 @@ class AssistantService : Service(), RecognitionListener {
 
     private fun startAsForeground(text: String) {
         val notification = buildNotification(text)
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(
-                NOTIF_ID, notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            )
-        } else {
-            startForeground(NOTIF_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(
+                    NOTIF_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+            foregroundStarted = true
+            fgRetries = 0
+        } catch (e: Exception) {
+            Log.w(TAG, "Foreground start failed, retrying", e)
+            if (fgRetries < 5) {
+                fgRetries++
+                handler.postDelayed({ startAsForeground(text) }, fgRetries * 4000L)
+            } else {
+                stopSelf()
+            }
         }
     }
 
